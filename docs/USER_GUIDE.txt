@@ -19,14 +19,14 @@ El usuario aprobó este camino:
 
 ESTADO REAL
 -----------
-- [EN CURSO / RELEVO A CLAUDE] Nilo entrena sin inferencia: Base7/Job6, kills107, HP74/78, Zeny416, prt_fild08 {'x': 62, 'y': 343}.
-  Muestra de 2026-11-01 11:35:05 -03; no estado final. Wrapper2564/runner69208/cliente31704.
-  Resumen: D:\Ragnarok Agents\runtime\p5\evidence\train-first-job-resume-4-summary.json.
-  Leer resumen y cycle/status.json + state.json antes de operar. No tocar a Visitor
-  ni repetir acciones pendientes; dejar correr si sigue activo. Límite3570s/600acciones.
-- [LÍMITE] Se corrigieron bloqueos de navegación/ataque y hubo reanudaciones manuales;
-  entrenamiento largo sin intervención y cambio real a Swordman aún no demostrados.
-- [EN PRUEBA] Job Changer gratuito para seis primeras clases: cargado y negativa por Job bajo observada; identificación y entrenamiento reanudable implementados; prueba limitada aún pendiente de revisión.
+- [VIGENTE, revisado 2026-11-27] Camino principal R1/R2: OpenKore auto.
+  P5 alcanzó Swordman con Nilo y Tarin; su controlador antiguo quedó congelado.
+- [HECHO] E1/E2: plan de compra y equipo NPC; E3: métricas y selección de arma
+  por tamaño del campo. Último registro de Nilo: Base15, Blade y defensas equipadas.
+- [PENDIENTE DE APROBACIÓN] R3 con E5: dos personajes, chat/grupo y economía útil.
+- [APARCADO POR EL USUARIO] Tanda de cuatro horas. E4 refinado es opcional.
+- Los clientes/servicios actuales no se han comprobado. Antes de ejecutar, verificar
+  perfiles R1, puertos y recursos; no reanudar runtime/p5 ni su runner congelado.
 - [HECHO] Servidor, conexión OpenKore, memoria y conversación funcional.
 - [DEMOSTRADO] Tres identidades en una demo controlada: combate, loot,
   cooperación y comercio fijo, con runtime continuo y recuperación de transferencias.
@@ -63,6 +63,9 @@ DÓNDE TRABAJAR
 
 CÓMO CONTINUAR AHORA
 --------------------
+- Acción vigente: aprobar primera entrega R3 (Tarin y Nilo, chat/grupo y una
+  necesidad comunicada). Diseño económico en docs/PROGRESSION_ECONOMY.md, E5.
+- Los hitos P2/P3/P5 que siguen son historial; no indican qué runner reanudar.
 - [HECHO] P2: Tarin cazó, vendió 5 objetos (+18 Zeny), compró una Apple
   (−15) y regresó al campo. Esa muestra dejó 6/8; ver avance P3 siguiente.
 - Evidencia: docs/evidence/P2e-live-supply.md. No demuestra autonomía general.

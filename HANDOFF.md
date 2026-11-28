@@ -1,41 +1,36 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-11-03 por Claude (relevo a Codex tras R2)
-Referencia: rama codex/single-agent-plan, commit_ref 8911f1b; este relevo en el commit siguiente.
+Actualizado: 2026-11-27 por Codex (revisión de estado, sin arrancar servicios).
+Referencia: codex/single-agent-plan, código cc871d4; documentos en commit siguiente.
 ## Objetivo actual
-Comunidad de jugadores IA creíbles en rAthena pre-Renewal. P5 cumplido (novato desde nivel 1 →
-Swordman). Siguiente: demostrar ≥ 4 h sin intervención y empezar R3 (comunidad de 2 personajes).
+Comunidad creíble pre-Renewal; siguiente propuesto R3 con economía E5.
 ## Estado comprobado
-- Único relevo: este archivo. Checkout D:/Ragnarok Agents/m4-continuous; raíz y m3/m4-field con WIP: no tocar.
-- Camino principal = R1: OpenKore `--ai=auto` con config generada desde política declarativa
-  (`config/r1-policy*.json` → `scripts/build_r1_profile.py`); `scripts/run_r1.py
-  preflight|prepare|start|watch|stop|campaign|class-refit --character tarin|nilo --runtime ../runtime`.
-  Puente solo para lo irreversible (tutorial, Job Changer, compraventa explícita, comercio).
-- Nilo (cuenta 2000031, runtime/r1-nilo, puerto 8773): Swordman Base 13 / Job 3, en prt_fild00.
-  Tarin (2000030, runtime/r1, puerto 8772): Swordman Base 14 / Job 4. Ambos clientes detenidos.
-- En vivo R1+R2: ~3,6 h acumuladas con 0 intervenciones y 0 muertes; ~316 kills/h; tanda más larga 1,5 h.
-- Ciclo antiguo P5 congelado (`scripts/freeze_p5.py`, `runtime/p5/FROZEN.json`); M1Travel, walk,
-  exploración, fases de abastecimiento y recovery_tick congelados sin borrar. Detalle: R2-native-main-path.md.
-- Servicios rAthena/MariaDB, Ollama y SearXNG activos al cierre. Verificar la suite completa al retomar.
+- Checkout D:/Ragnarok Agents/m4-continuous; limpio al retomar. Preservar WIP raíz/otros checkouts.
+- Desde referencia antigua 8911f1b hay nueve commits de equipo/economía/métricas y documentación.
+- P5 cumplido: Nilo y Tarin alcanzaron Swordman; P5 antiguo está congelado, no relanzarlo.
+- Camino vigente R1/R2: OpenKore auto con políticas declarativas y observador.
+- run_r1.py --character tarin|nilo; runtime/r1 (8772), runtime/r1-nilo (8773).
+- Último estado registrado de Nilo: Base15, Blade/Guard/Suit/Sandals, prt_fild00;
+  ambos clientes detenidos según relevo anterior. No se verificaron procesos actuales.
+- E1/E2 compra/equipo NPC y E3 métricas implementados. Resúmenes A/B locales revisados:
+  44/45 kills, sin muertes; mejora Blade +22% kills/h de caza, no +22% por hora total.
+- cc871d4 puntúa arma según tamaños del campo. Suite315OK según registro, no repetida.
 ## Decisiones vigentes
-- rAthena pre-Renewal PACKETVER 20130807; Job Changer propio aprobado; sin premios, spawns ni @ para bots.
-- Modelos: planner Groq gpt-oss-120b (respaldo Gemma 4 12B local) elige campo al subir de nivel; chat Gemma local.
-- Suelo de RAM 0,5 GiB y techo de GPU 14.336 MiB para tandas largas (el usuario usa ComfyUI).
-- Chat orquestador + una sesión por objetivo, un solo escritor. Documentación breve (revisión R5).
-## Incompleto / problemas / validaciones pendientes
-- MTBI ≥ 4 h en una sola tanda sin demostrar (long-1 cortada por un fallo del supervisor, ya
-  corregido; long-2 la paró el usuario).
-- No vistos en vivo: una muerte con reaparición, `r1_flee` sin alas, mapa marcado como peligroso.
-- P4 (iRO Wiki Classic como fuente primaria) y R3 (comunidad) sin empezar.
-- No editar vendor/openkore/tables/monsters.txt; claves en runtime/secrets/model-keys.env (no leer valores).
+- Tanda>=4h aparcada por usuario. No bloquear R3 con grind/optimización individual adicional.
+- Sin premios/spawns/GM para bots; identidades/memorias/observaciones aisladas.
+- Modelos registrados: Groq planner, Gemma4 12B respaldo/chat; verificar disponibilidad antes de uso.
+- Principal propone, usuario aprueba; subchat informa directamente. Nuevos chats Terra6.1 medio.
+- Sin monitor LLM durante pruebas largas. No crear archivos de planes por chat.
+- rAthena/MariaDB se arrancaban con scripts/m1.py de la RAÍZ; el del checkout
+  apunta a otro vendor: no usarlo para start sin corregir/verificar rutas.
+## Pendientes
+- R3/E5 sin empezar: dos bots, percepción/comunicación, grupo e intercambio útil.
+- P4 fuentes web sin calidad/integración suficiente. E4 refinado opcional pendiente.
+- No demostrados: >=4h continuas, nueva muerte/reaparición, r1_flee sin alas/mapa peligroso.
+- Proceso/servicios/recursos actuales por verificar antes de ejecución; no asumir estado de noviembre16.
 ## Próxima acción
-2026-11-16 (Claude): tanda de ≥ 4 h aparcada por el usuario. E1–E2 de docs/PROGRESSION_ECONOMY.md hechos
-y vistos en vivo (Nilo compró y lleva Blade, Guard y Sandals; plugin bridge/r1/r1_equip.pl, ya que
-equipAuto no sirve con ids). E3 hecho (métricas por kill; A/B Knife vs Blade: +22 % kills por hora
-de caza; la espada pierde 25 % contra monstruos pequeños). Arma ya puntuada por tamaños del campo
-(en prt_fild00 sigue Blade). Siguiente: R3 con E5.
-Servidores rAthena/MariaDB arrancados con D:/Ragnarok Agents/scripts/m1.py (el m1.py de este checkout
-apunta a vendor/ propio, no usarlo para start); registro viejo apartado en runtime/processes.stale-20261101.json.
+Proponer R3 inicial: Tarin+Nilo en un campo, chat/grupo y una necesidad comunicada,
+con prueba breve y sin acceso al estado privado del otro. Esperar aprobación antes de crear chat.
 ## Archivos relevantes
-- docs/evidence/R1-openkore-auto.md; docs/evidence/R2-native-main-path.md; docs/research/PROJECT_REVIEW-2026-11.md.
-- scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; docs/ARCHITECTURE.md.
-Registro de chats: D:/Ragnarok Agents/.ai/chats/INDEX.md
+scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/.
+docs/PROGRESSION_ECONOMY.md; docs/CURRENT_STATE.md; docs/evidence/R2-native-main-path.md.
+Registro: D:/Ragnarok Agents/.ai/chats/INDEX.md
