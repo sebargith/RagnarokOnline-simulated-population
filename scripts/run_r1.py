@@ -405,8 +405,9 @@ def first_job(runtime, job):
     bridge_dir = p['base']/'bridge'
     bridge_dir.mkdir(parents=True, exist_ok=True)
     config = bridge_dir/'bridge.json'
+    # local_recovery off: the frozen in-bridge sit/eat/retreat must not act or block the talk.
     m1.write(config, json.dumps({'agent_id': WHO, 'port': PORT, 'token': secrets.token_hex(20),
-                                 'native_navigation': True}))
+                                 'native_navigation': True, 'local_recovery': False}))
     sys_txt = p['profile']/'sys.txt'
     auto_plugins = sys_txt.read_text()
     m1.write(sys_txt, re.sub(r'(?m)^loadPlugins_list.*$', 'loadPlugins_list m1_bridge,r1_observer', auto_plugins))

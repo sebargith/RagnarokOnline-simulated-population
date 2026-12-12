@@ -8,18 +8,17 @@
 package R1Flee;
 use strict;
 use warnings;
-use JSON::PP;
 use Time::HiRes qw(time);
 use Globals qw($char $field $net %config);
 use Plugins;
 use Network;
 use AI ();
 use Misc qw(percent_hp);
+use R1Log;
 
 use constant {POLL_S => 0.5, COOLDOWN_S => 30, FLY_WING => 601};
 
-my $dir = $ENV{R1_OBSERVER_DIR} or die "R1_OBSERVER_DIR is not set\n";
-my $json = JSON::PP->new->canonical;
+R1Log::dir();
 my ($last, $fled, $hooks) = (0, 0, undef);
 
 Plugins::register('r1_flee', 'R1 flee without Fly Wing', \&unload);
@@ -43,11 +42,8 @@ sub tick {
     $fled = time;
     AI::clear(qw(attack route move mapRoute sitAuto sitting items_take take));
     $char->route($town, undef, undef, attackOnRoute => 0, noSitAuto => 1, isEscape => 1);
-    open(my $fh, '>>', "$dir/events.jsonl") or return;
-    print $fh $json->encode({t => 0 + sprintf('%.3f', time), type => 'flee', map => $field->baseName, to => $town,
-        hp => 0 + ($char->{hp} // 0), hp_max => 0 + ($char->{hp_max} // 0), aggressives => $aggressives,
-        why => $low ? 'low_hp' : 'pack'}) . "\n";
-    close $fh;
+    R1Log::event(flee => {map => $field->baseName, to => $town, hp => 0 + ($char->{hp} // 0),
+        hp_max => 0 + ($char->{hp_max} // 0), aggressives => $aggressives, why => $low ? 'low_hp' : 'pack'});
 }
 
 sub unload {

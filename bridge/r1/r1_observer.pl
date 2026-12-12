@@ -1,27 +1,28 @@
 # R1 trial: read-only observer for an OpenKore profile running --ai=auto.
 # Appends JSON lines to $R1_OBSERVER_DIR/events.jsonl: game events from hooks and a
-# compact state sample every few seconds. It never sends packets, commands or
-# config changes; OpenKore's own AI owns every action.
+# compact state sample every few seconds while in game. It never sends packets,
+# commands or config changes; OpenKore's own AI owns every action. The sample runs
+# on mainLoop_post, not AI_pre: OpenKore calls AI_pre only with --ai=auto, and the
+# first-job step runs this observer with --ai=manual.
 package R1Observer;
 use strict;
 use warnings;
-use JSON::PP;
 use Time::HiRes qw(time);
 use Globals qw($char $field $net @ai_seq);
 use Plugins;
 use Network;
 use AI ();
+use R1Log;
 
 use constant SAMPLE_S => 5;
 
-my $dir = $ENV{R1_OBSERVER_DIR} or die "R1_OBSERVER_DIR is not set\n";
-my $json = JSON::PP->new->canonical;
+R1Log::dir();  # fails at load without the events directory
 my ($last, $hooks) = (0, undef);
 my %engaged;  # monster ID -> time of our first attack_start on it
 
 Plugins::register('r1_observer', 'R1 read-only observer', \&unload);
 $hooks = Plugins::addHooks(
-    ['AI_pre', \&tick],
+    ['mainLoop_post', \&tick],
     ['attack_start', sub { my $id = $_[1]{ID}; $engaged{$id} //= time if defined $id;
         %engaged = map { $_ => $engaged{$_} } grep { time - $engaged{$_} < 600 } keys %engaged }],
     ['target_died', sub { my $m = $_[1]{monster} || {};
@@ -74,17 +75,12 @@ sub sample {
 }
 
 sub tick {
-    return if time - $last < SAMPLE_S;
+    return if time - $last < SAMPLE_S || !in_game();
     $last = time;
     event(sample => sample());
 }
 
-sub event {
-    my ($type, $data) = @_;
-    open(my $fh, '>>', "$dir/events.jsonl") or return;
-    print $fh $json->encode({t => 0 + sprintf('%.3f', time), type => $type, %$data}) . "\n";
-    close $fh;
-}
+sub event { R1Log::event(@_) }
 
 sub unload {
     Plugins::delHooks($hooks) if $hooks;

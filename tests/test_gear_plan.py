@@ -120,7 +120,7 @@ class Translation(unittest.TestCase):
 
     def test_equip_plugin_only_equips(self):
         text = (ROOT/'bridge/r1/r1_equip.pl').read_text(encoding='utf-8')
-        self.assertIn('Actor::Item::bulkEquip', text)
+        self.assertIn('->equipInSlot($slot)', text)  # OpenKore's own equip of one chosen copy
         for forbidden in ('sendTo', 'messageSender', 'Commands::run', 'ai_talkNPC', 'parseReload'):
             self.assertNotIn(forbidden, text)
 

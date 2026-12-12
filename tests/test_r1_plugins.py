@@ -1,0 +1,102 @@
+"""R1 OpenKore plugins: they compile against the pinned OpenKore, write valid UTF-8
+JSON events, and keep the contract the supervisor reads (scripts/run_r1.py)."""
+import json
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+OPENKORE = ROOT.parent/'vendor/openkore'
+PERL = ROOT.parent/'vendor/strawberry-perl/perl/bin/perl.exe'
+PLUGINS = sorted((ROOT/'bridge/r1').glob('*.pl')) + [ROOT/'bridge/openkore/m1_bridge.pl']
+
+
+def perl():
+    found = str(PERL) if PERL.exists() else shutil.which('perl')
+    if not found or not (OPENKORE/'src/Plugins.pm').exists():
+        raise unittest.SkipTest('Perl or the pinned OpenKore unavailable')
+    return found
+
+
+def text(name):
+    return (ROOT/'bridge/r1'/name).read_text(encoding='utf-8')
+
+
+class Compile(unittest.TestCase):
+    def test_every_plugin_compiles_against_pinned_openkore(self):
+        exe = perl()
+        env = dict(os.environ, R1_OBSERVER_DIR=str(ROOT))
+        for path in PLUGINS:
+            with self.subTest(plugin=path.name):
+                r = subprocess.run([exe, f'-I{OPENKORE/"src"}', f'-I{OPENKORE/"src/deps"}', f'-I{ROOT/"bridge/lib"}',
+                                    '-c', str(path)], capture_output=True, text=True, timeout=60, env=env)
+                self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+
+
+class Events(unittest.TestCase):
+    def test_events_are_utf8_json_lines(self):
+        exe = perl()
+        with tempfile.TemporaryDirectory() as temp:
+            script = ('use R1Log; R1Log::event(npc_talk => {name => "Se\\x{f1}or Kafra", msg => "\\x{2192} ok"});'
+                      'R1Log::event(sample => {connected => 0});')
+            r = subprocess.run([exe, f'-I{ROOT/"bridge/lib"}', '-e', script], capture_output=True, text=True,
+                               timeout=30, env=dict(os.environ, R1_OBSERVER_DIR=temp))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn('Wide character', r.stderr)
+            raw = (Path(temp)/'events.jsonl').read_bytes()
+            lines = [json.loads(line) for line in raw.decode('utf-8').splitlines()]  # strict: no replacement
+        self.assertEqual([e['type'] for e in lines], ['npc_talk', 'sample'])
+        self.assertEqual((lines[0]['name'], lines[0]['msg']), ('Señor Kafra', '→ ok'))
+        self.assertIsInstance(lines[0]['t'], float)
+
+    def test_every_r1_plugin_writes_through_r1log(self):
+        for name in ('r1_observer.pl', 'r1_reload.pl', 'r1_flee.pl', 'r1_equip.pl'):
+            with self.subTest(plugin=name):
+                self.assertIn('use R1Log;', text(name))
+                self.assertNotIn("'>>'", text(name))  # no private event writer
+
+
+class Contract(unittest.TestCase):
+    def test_sample_carries_what_the_supervisor_reads(self):
+        body = re.search(r'(?ms)^sub sample \{(.*?)^\}', text('r1_observer.pl')).group(1)
+        keys = set(re.findall(r'(\w+) =>', body))
+        # summarize, facts_of, ready_for_first_job, field_history and the approach check.
+        needed = {'connected', 'map', 'x', 'y', 'hp_max', 'dead', 'sitting', 'zeny', 'points_skill', 'job_id',
+                  'equipped', 'stats', 'level', 'ai', 'inventory'}
+        self.assertLessEqual(needed, keys)
+
+    def test_samples_and_reloads_do_not_need_auto_ai(self):
+        """OpenKore calls AI_pre only with --ai=auto; the first-job step runs --ai=manual."""
+        self.assertIn("['mainLoop_post', \\&tick]", text('r1_observer.pl'))
+        self.assertIn("['mainLoop_post', \\&tick]", text('r1_reload.pl'))
+        self.assertIn('!in_game()', text('r1_observer.pl'))
+        # Acting plugins stay on AI_pre: inactive outside auto.
+        self.assertIn("['AI_pre', \\&tick]", text('r1_flee.pl'))
+        self.assertIn("['AI_pre', \\&tick]", text('r1_equip.pl'))
+
+    def test_reload_takes_the_request_atomically_and_needs_an_id(self):
+        body = text('r1_reload.pl')
+        self.assertLess(body.index('rename($path, $taken)'), body.index("open(my $in, '<', $taken)"))
+        self.assertIn('return unless length $id', body)
+
+    def test_equip_requests_are_bounded_and_confirmed_by_samples(self):
+        body = text('r1_equip.pl')
+        for pattern in (r'messageSender', r'Commands::', r'configModify', r'AI::queue'):
+            self.assertIsNone(re.search(pattern, body), pattern)
+        self.assertIn('MAX_TRIES', body)
+        self.assertIn('equip_requested', body)
+        self.assertIn('!$_->{equipped}', body)  # an unworn copy
+
+    def test_first_job_turns_the_frozen_local_recovery_off(self):
+        bridge = (ROOT/'bridge/openkore/m1_bridge.pl').read_text(encoding='utf-8')
+        self.assertIn("($cfg->{local_recovery} // 1)", bridge)
+        self.assertIn('recovery_tick() if $ready && local_recovery();', bridge)
+        self.assertIn("'local_recovery': False", (ROOT/'scripts/run_r1.py').read_text(encoding='utf-8'))
+
+
+if __name__ == '__main__':
+    unittest.main()

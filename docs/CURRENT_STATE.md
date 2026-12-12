@@ -5,7 +5,8 @@
 
 - [Auditoría](research/AUDIT-2026-12.md): hallazgos priorizados en lotes A–G.
 - **Lote A hecho:** `watch` ya no se cae por una muerte antes de Job 10, un error interno o una lectura GPU fallida (siempre escribe resumen); `--job` solo ofrece clases con perfil; `--policy` llega a todos los refits; el refit de equipo no se repite; no se vende equipo propio de la clase; una recarga que dejó otro `lockMap` se detecta (`reload_not_applied`); escrituras de estado atómicas; errores de admisión del planificador pasan al fallback; identidad del planificador por agente. Suite: 336 OK.
-- **Sin probar en vivo.** Siguiente: lote B (puente Perl).
+- **Lote B hecho:** plugins con `R1Log.pm` (UTF-8), observer/reload en `mainLoop_post` (muestras también en `--ai=manual`), recarga por `rename`, `r1_equip` con reintentos acotados, `first_job` sin la recuperación congelada del puente. Suite: 344 OK.
+- **Sin probar en vivo.** Siguiente: prueba corta con Nilo o lote C (rendimiento).
 
 ## E1–E2: equipo de tiendas NPC (2026-11-16, Claude)
 

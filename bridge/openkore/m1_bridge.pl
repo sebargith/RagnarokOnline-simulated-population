@@ -73,7 +73,7 @@ sub start {
     # Native profiles have exactly one movement owner: OpenKore's route task.
     die 'Native navigation requires --ai=manual' if $cfg->{native_navigation} && AI::state() != AI::MANUAL();
     $healing = M1Healing->new(File::Basename::dirname($ENV{M1_BRIDGE_CONFIG}) . '/healing-state.json')
-        if $cfg->{native_navigation};
+        if local_recovery();
     $server = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $cfg->{port},
         Listen => 1, Proto => 'tcp', ReuseAddr => 0) or die "Bridge listen: $!";
     $server->blocking(0);
@@ -143,7 +143,7 @@ sub snapshot {
         $s->{inventory_ready} = $char->inventory->isReady ? 1 : 0;
         $s->{field} = {width => $field->width, height => $field->height};
         $s->{progress} = progress_state() if $cfg->{native_navigation};
-        if ($cfg->{native_navigation} && !$pending && $recovery{phase} eq 'none' && !$char->{dead}) {
+        if (local_recovery() && !$pending && $recovery{phase} eq 'none' && !$char->{dead}) {
             $s->{explore_candidates} = M1Explore::candidates($s->{position}, $field->width, $field->height,
                 sub { $field->isWalkable(@_) }, sub { $field->checkPathFree(@_) });
         }
@@ -357,6 +357,10 @@ sub healing_tick {
     $messageSender->sendItemUse($item->{ID}, $accountID);
     emit('healing', $healing->state);
 }
+
+# The frozen in-bridge recovery (sit, eat, retreat), healing and exploration hints.
+# Off with local_recovery false: the R1 first-job step only talks to the Job Changer.
+sub local_recovery { $cfg->{native_navigation} && ($cfg->{local_recovery} // 1) }
 
 sub recovery_tick {
     my $pos = Utils::calcPosFromPathfinding($field, $char);
@@ -1372,7 +1376,7 @@ sub tick {
     elsif ($pending && $pending->{task}) { navigation_tick() if $ready }
     elsif ($pending && $pending->{native}) { native_tick() if $ready }
     elsif ($pending && time >= $pending->{deadline}) { finish('unknown', 'confirmation_timeout') }
-    recovery_tick() if $ready && $cfg->{native_navigation};
+    recovery_tick() if $ready && local_recovery();
     if (!$client) {
         $client = $server->accept();
         if ($client) { $client->blocking(0); $auth_time = time }
