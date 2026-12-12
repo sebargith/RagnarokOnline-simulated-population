@@ -224,6 +224,12 @@ def translate(policy, tables, danger=None, goto=None):
                 config[f'r1_equip_{slot}'] = str(iid)
             for iid in decision['equip'].values():
                 items[str(iid)] = '1 0 0'  # never sell the planned gear
+            # Nor owned gear this class can wear at a later level: selling it at the NPC
+            # price would lose an upgrade the character already has.
+            for iid in sorted(gear_plan.owned(policy['character'])):
+                entry = tables['equipment'].get(str(iid))
+                if entry and policy['character']['job'] in entry['jobs']:
+                    items.setdefault(str(iid), '1 0 0')
             # One block per purchase, in plan order: OpenKore rechecks each block's zeny
             # condition after the previous buys, so the reserve holds for the whole trip.
             for b in decision['buys']:
@@ -262,9 +268,11 @@ def translate(policy, tables, danger=None, goto=None):
             gaps.append({'rule': rid, 'on': rule['on'], 'do': do,
                          'why': GAP_REASONS.get(next(iter(do)), 'no native OpenKore equivalent')})
 
-    if lock and hostile(fields[lock], monsters, kinds):
+    # The hunt field is checked only when it is hunted: with goto the character goes
+    # to goto and stays there, so a death on the field must not block the approach.
+    if not goto and lock and hostile(fields[lock], monsters, kinds):
         raise ValueError(f'hunt field {lock} is hostile: {sorted(hostile(fields[lock], monsters, kinds))}')
-    if lock in active_danger(danger, policy['character']['level']['base']):
+    if not goto and lock in active_danger(danger, policy['character']['level']['base']):
         raise ValueError(f'hunt field {lock} is dangerous: died there')
     if goto:
         config.update(lockMap=goto[0], lockMap_x=str(goto[1]), lockMap_y=str(goto[2]), lockMap_randX='2',

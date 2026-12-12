@@ -272,10 +272,12 @@ def validate_field(value, options):
 
 class FieldPlanner:
     """One bounded request; a failed or late answer keeps the current field."""
-    def __init__(self, service, deadline_s=100):
+    def __init__(self, service, deadline_s=100, who=None):
         if not 0 < deadline_s <= 100:
             raise ValueError('Invalid deadline')
         self.service, self.deadline_s = service, deadline_s
+        # Per-agent identity: a shared service admits one outstanding request per identity.
+        self.identity = f'{who}:field-goal' if who else 'field-goal'
         self.pending = None
 
     def request(self, facts, options, current, mood, why):
@@ -296,7 +298,7 @@ class FieldPlanner:
                                                     'options': [field_prompt_option(o) for o in options]})}]
         schema = json.loads(json.dumps(FIELD_SCHEMA))
         schema['properties']['field_id']['enum'] = [o['field_id'] for o in options]
-        future = self.service.submit('field-goal', messages, 41, cold=True, response_format=schema)
+        future = self.service.submit(self.identity, messages, 41, cold=True, response_format=schema)
         self.pending = {'future': future, 'current': current, 'options': options,
                         'deadline': time.monotonic()+self.deadline_s}
 

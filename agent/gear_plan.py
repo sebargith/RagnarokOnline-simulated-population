@@ -33,7 +33,8 @@ def size_mix(spawns, monsters):
 def field_mix(policy, tables):
     """size_mix of the policy's hunt field, or None when the tables do not carry it."""
     fields = (tables.get('fields') or {}).get('fields', {})
-    field = fields.get(policy['rules'][0]['do'].get('hunt', {}).get('field'))
+    hunt = next((r['do']['hunt'] for r in policy['rules'] if 'hunt' in r['do']), {})
+    field = fields.get(hunt.get('field'))
     return size_mix(field['monsters'], tables['monsters']) if field and 'monsters' in tables else None
 
 

@@ -359,3 +359,45 @@ class FallbackTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AdmissionRefusals(unittest.TestCase):
+    """A model refusing admission (circuit, full queue, identity already waiting) gives
+    an explicit error result, never an exception in the supervisor's loop."""
+    class Refuses:
+        def __init__(self, error):
+            self.error, self.circuit = error, threading.Event()
+
+        def submit(self, *args, **kwargs):
+            raise self.error
+
+        def close(self):
+            pass
+
+    class Serves(Refuses):
+        def submit(self, *args, **kwargs):
+            from concurrent.futures import Future
+            f = Future()
+            f.set_result({'content': '{}'})
+            return f
+
+    def test_refused_primary_degrades_to_fallback(self):
+        for error in (BufferError('inference queue full'), RuntimeError('circuit open'),
+                      ValueError('identity already has an outstanding request')):
+            with self.subTest(error=type(error).__name__):
+                role = RoleService('planner', ('cloud', self.Refuses(error)), ('local', self.Serves(None)))
+                result = role.submit('tarin:field-goal', [{'role': 'user', 'content': 'hi'}], 1).result(0)
+                self.assertEqual((result['served_by'], result['degraded']), ('local', True))
+                self.assertIn('refused', result['degraded_reason'])
+
+    def test_both_refusing_is_an_error_result(self):
+        role = RoleService('planner', ('cloud', self.Refuses(BufferError('full'))),
+                           ('local', self.Refuses(RuntimeError('closed'))))
+        result = role.submit('x', [{'role': 'user', 'content': 'hi'}], 1).result(0)
+        self.assertEqual(result['fallback'], 'local_policy')
+        self.assertIn('RoleUnavailable', result['error'])
+
+    def test_field_planner_identity_is_per_agent(self):
+        from agent.goal_planner import FieldPlanner
+        self.assertEqual(FieldPlanner(None, who='nilo').identity, 'nilo:field-goal')
+        self.assertEqual(FieldPlanner(None).identity, 'field-goal')

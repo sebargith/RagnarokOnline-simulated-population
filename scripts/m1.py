@@ -29,10 +29,22 @@ FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
 def write(path, text):
+    """Atomic: a reader (OpenKore's plugins, another command) sees the old or the new
+    text, never a truncated file. Windows refuses the replace while a reader holds the
+    file open, so it is retried briefly."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.read_text(encoding="utf-8") == text:
         return
-    path.write_text(text, encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(.05)
 
 
 def env_perl():

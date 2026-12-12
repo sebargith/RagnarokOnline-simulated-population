@@ -39,9 +39,11 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from agent.build_policy import hunt_rule
 from scripts import m1, build_r1_profile
 from scripts.bench_m2 import ram_sample
 from scripts.prepare_m4 import bind_runtime
@@ -105,14 +107,22 @@ def effective_policy(runtime, policy_path=None):
     if p['effective'].exists() and policy_path is None:
         applied = load(p['effective'], None)
         configured['character'] = applied['character']
-        configured['rules'][0] = applied['rules'][0]  # hunt_field: the field last applied
+        rules = configured['rules']
+        rules[rules.index(hunt_rule(configured))] = hunt_rule(applied)  # the field last applied
     return configured
 
 
 def with_field(policy, field):
     policy = json.loads(json.dumps(policy))
-    policy['rules'][0]['do']['hunt']['field'] = field
+    hunt_rule(policy)['do']['hunt']['field'] = field
     return policy
+
+
+def applied_policy(runtime, policy_path=None):
+    """effective_policy with the field of field.json: what prepare generates from."""
+    policy = effective_policy(runtime, policy_path)
+    field = load(paths(runtime)['field'], {}).get('field_id')
+    return with_field(policy, field) if field else policy
 
 
 def bind(runtime):
@@ -126,13 +136,11 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
     files are rewritten, for r1_reload to apply in place. goto: see translate."""
     p, template = paths(runtime), runtime.resolve()/'openkore/agent'
     password = json.loads((runtime.resolve()/CHARACTERS[WHO]['secrets']).read_text())['password']
-    policy = effective_policy(runtime, policy_path)
+    policy = applied_policy(runtime, policy_path)
     if policy['identity'] != NAME:
         raise ValueError(f'policy is for {policy["identity"]}, not {NAME}')
     if character:
         policy['character'] = character
-    if p['field'].exists():
-        policy = with_field(policy, load(p['field'], None)['field_id'])
     result = build_r1_profile.translate(policy, build_r1_profile.load_tables(), load(p['danger'], {}), goto)
     p['base'].mkdir(parents=True, exist_ok=True)
     m1.write(p['effective'], json.dumps(policy, indent=1, ensure_ascii=False))
@@ -171,14 +179,16 @@ class FieldChoice:
     def __init__(self, runtime, service=None):
         from agent.goal_planner import FieldPlanner
         self.runtime, self.service = runtime, service
-        self.planner = FieldPlanner(service) if service else None
+        self.planner = FieldPlanner(service, who=WHO) if service else None
         self.pending = None
 
-    def start(self, policy, why, history=None):
+    def start(self, policy, why, history=None, history_until=None):
+        """history: own kills and hunting time per map since the last decision, up to
+        history_until (recorded, so the next watch leg counts from there)."""
         if self.pending:
             raise RuntimeError('one field decision at a time')
         p = paths(self.runtime)
-        current = load(p['field'], {}).get('field_id') or policy['rules'][0]['do']['hunt']['field']
+        current = load(p['field'], {}).get('field_id') or hunt_rule(policy)['do']['hunt']['field']
         stored = load(p['field'], {}).get('history', {})
         for name, h in (history or {}).items():
             row = stored.setdefault(name, {'kills': 0, 'hunt_s': 0})
@@ -191,7 +201,7 @@ class FieldChoice:
         c = policy['character']
         facts = {'level': c['level'], 'job': c['job'], 'stats': c['stats'], 'hp_max': c['hp_max']}
         self.pending = {'why': why, 'options': options, 'current': keep, 'previous': current, 'history': stored,
-                        'facts': facts, 't': time.time()}
+                        'history_until': history_until or time.time(), 'facts': facts, 't': time.time()}
         if self.planner:
             from agent.hunting import temperament
             self.planner.request(facts, options, keep, temperament(NAME), why)
@@ -215,7 +225,8 @@ class FieldChoice:
         record = {'t': time.time(), 'trigger': q['why'], 'field_id': field, 'previous': q['previous'],
                   'decision': decision, 'reason': reason, 'served_by': result.get('served_by'),
                   'degraded': result.get('degraded'), 'facts': q['facts'],
-                  'options': [[o['field_id'], o['score']] for o in q['options']], 'history': q['history']}
+                  'options': [[o['field_id'], o['score']] for o in q['options']], 'history': q['history'],
+                  'history_until': q['history_until']}
         p = paths(self.runtime)
         m1.write(p['field'], json.dumps(record, indent=1))
         with p['decisions'].open('a', encoding='utf-8') as f:
@@ -299,7 +310,7 @@ def ready_for_first_job(sample):
 def facts_of(sample):
     """Policy character facts from one observer sample; None for a class the generator does not know."""
     job = JOBS.get(sample.get('job_id', 0))
-    if not job or not sample.get('equipped'):
+    if not job or 'equipped' not in sample:  # nothing worn is a fact too
         return None
     return {'source': f'observer sample t={sample["t"]}', 'job': job,
             'level': {'base': sample['level']['base'], 'job': sample['level']['job']},
@@ -309,9 +320,13 @@ def facts_of(sample):
 
 def resources(pid=None):
     sample = ram_sample({pid} if pid else set())
-    raw = subprocess.check_output(['nvidia-smi', '--query-gpu=memory.used', '--format=csv,noheader,nounits'],
-                                  text=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
-    return {'ram_available': sample['ram_available'], 'gpu_used_mib': int(raw.strip().splitlines()[0]),
+    try:
+        raw = subprocess.check_output(['nvidia-smi', '--query-gpu=memory.used', '--format=csv,noheader,nounits'],
+                                      text=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+        gpu = int(raw.strip().splitlines()[0])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        gpu = None  # unknown this sample: the GPU guard needs a reading to act
+    return {'ram_available': sample['ram_available'], 'gpu_used_mib': gpu,
             'client_ws': sample['m1']['ws'] if pid else None, 'cpu_s': cpu_seconds(pid) if pid else None}
 
 
@@ -350,7 +365,8 @@ def preflight(runtime):
            'ports_free': {port: m1.available(port) for port in (8770, 8771, 8772, 8773)}, **resources()}
     out['ok'] = (all(out['services'][n] for n in ('mariadb', 'login-server', 'char-server', 'map-server'))
                  and not out['same_account_registries'] and not out['r1_registry'] and out['ports_free'][PORT]
-                 and out['ram_available'] >= RAM_MIN and out['gpu_used_mib'] < GPU_MAX)
+                 and out['ram_available'] >= RAM_MIN and out['gpu_used_mib'] is not None
+                 and out['gpu_used_mib'] < GPU_MAX)
     print(json.dumps(out, indent=1))
     return out
 
@@ -380,6 +396,8 @@ def first_job(runtime, job):
     """One reconciled class change. Never resends an action: an uncertain result
     is recorded for reconciliation and the client is stopped."""
     from bridge.client import Bridge
+    if job not in set(JOBS.values()) - {'Novice'}:
+        raise ValueError(f'{job}: no profile for this class; it could not be refit after the change')
     p = paths(runtime)
     bind(runtime)
     if same_account(runtime) or (m1.RUN/'processes.json').exists():
@@ -450,6 +468,8 @@ def first_job(runtime, job):
         m1.write(p['base']/'first-job.json', json.dumps(log, indent=1, default=str))
         if alive(process.pid):
             stop(runtime)
+        else:
+            forget_exited(runtime)
         m1.write(sys_txt, auto_plugins)
 
 
@@ -549,26 +569,51 @@ def summarize(events, lock_map, started=None):
 def lock_map(policy):
     if not isinstance(policy, dict):
         policy = json.loads(Path(policy).read_text(encoding='utf-8'))
-    return policy['rules'][0]['do']['hunt']['field']
+    return hunt_rule(policy)['do']['hunt']['field']
+
+
+def forget_exited(runtime):
+    """Drop this client from the R1 registry once its process has exited by itself,
+    so the next start is not refused by a stale entry."""
+    registry = paths(runtime)['base']/'processes.json'
+    if registry.exists():
+        procs = json.loads(registry.read_text())
+        procs.pop(CLIENT, None)
+        if procs:
+            m1.write(registry, json.dumps(procs, indent=2))
+        else:
+            registry.unlink()
 
 
 def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, service=None):
     """Supervise one bounded run: only guards, measurement and the single refit
-    point (field decision, regenerated profile, r1_reload), never game input."""
+    point (field decision, regenerated profile, r1_reload), never game input.
+    Any failure still stops the client and writes the summary."""
     p = paths(runtime)
     policy = effective_policy(runtime, policy_path)
     lock = lock_map(policy)
     bind(runtime)
     pid = json.loads((m1.RUN/'processes.json').read_text())[CLIENT]['pid']
     started, reason, res = time.time(), 'time_budget', []
-    # Refit from the level the profile was generated for, so a character that has
+    # Refit from the level the profile was last generated for, so a character that has
     # outgrown it is refit as soon as it is observed.
-    refit_level = policy['character']['level']['base']
-    pending, refit_log, choice, deaths_seen, since_decision = None, [], FieldChoice(runtime, service), 0, started
+    refit_level = (load(p['effective'], None) or policy)['character']['level']['base']
+    pending, refit_log, choice, deaths_seen = None, [], FieldChoice(runtime, service), 0
+    # Field history counts from the last decision's cut, so the tail of earlier legs counts too.
+    since_decision = load(p['field'], {}).get('history_until') or started
     died_since_choice, choice_facts, approach = False, None, None
     gear_tables = {k: v for k, v in build_r1_profile.load_tables().items()
                    if k in ('equipment', 'builds', 'size_fix', 'monsters', 'fields')}
     gear_loaded, gear_refit_t = last_gear_buy(p['gear']), 0
+
+    def request_reload(name, trigger, result, **extra):
+        """The single sync point: the profile is written; ask r1_reload to apply it and
+        remember the lockMap it must report."""
+        nonlocal pending
+        pending = (f'{name}-{int(time.time())}', time.time(), result['config'].get('lockMap'))
+        m1.write(p['observer']/'reload.request', pending[0])
+        refit_log.append({'t': time.time(), 'id': pending[0], 'trigger': trigger, **extra})
+
     try:
         while time.time() - started < seconds:
             time.sleep(10)
@@ -577,7 +622,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
             sample = resources(pid); sample['t'] = time.time(); res.append(sample)
             if sample['ram_available'] < ram_min:
                 reason = 'ram_guard'; break
-            if sample['gpu_used_mib'] >= GPU_MAX:
+            if sample['gpu_used_mib'] is not None and sample['gpu_used_mib'] >= GPU_MAX:
                 reason = 'gpu_guard'; break
             events = read_events(p['events'], started)
             deaths = [e for e in events if e['type'] == 'died' and e['t'] > time.time() - DEATH_WINDOW_S]
@@ -602,63 +647,70 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     reason = 'approach_timeout'; break
                 if ready_for_first_job(s) and not approach and not pending and not choice.pending:
                     # Native approach: OpenKore's lockMap route to the Job Changer, at the sync point.
-                    prepare(runtime, None, facts_of(s), JOB_CHANGER)
-                    pending, approach = (f'job-changer-{int(time.time())}', time.time()), time.time()
-                    m1.write(p['observer']/'reload.request', pending[0])
-                    refit_log.append({'t': time.time(), 'id': pending[0], 'trigger': 'job10', 'goto': JOB_CHANGER})
+                    try:
+                        result = prepare(runtime, policy_path, facts_of(s), JOB_CHANGER)
+                    except ValueError as e:
+                        refit_log.append({'t': time.time(), 'trigger': 'job10', 'error': str(e)})
+                        reason = 'approach_error'; break
+                    request_reload('job-changer', 'job10', result, goto=JOB_CHANGER)
+                    approach = time.time()
                 base = s['level']['base']
                 if base > refit_level:
                     why = why or 'level_up'
-                facts = facts_of(samples[-1])
+                facts = facts_of(s)
                 if why and facts and not pending and not choice.pending and not approach:
                     refit_level = max(refit_level, base)
-                    policy = effective_policy(runtime)
+                    policy = effective_policy(runtime, policy_path)
                     policy['character'] = facts
                     died_since_choice, choice_facts = False, facts
+                    cut = time.time()
                     try:
-                        choice.start(policy, why, field_history(read_events(p['events'], since_decision)))
-                        since_decision = time.time()
+                        choice.start(policy, why, field_history(read_events(p['events'], since_decision)), cut)
+                        since_decision = cut
                     except ValueError as e:  # no validated option: keep the loaded profile
                         refit_log.append({'t': time.time(), 'facts': facts, 'error': str(e)})
                 if (not why and facts and not pending and not choice.pending and not approach
                         and time.time() - gear_refit_t > GEAR_REFIT_S):
                     # Gear-only refit (e.g. after selling): same field, no planner request.
-                    policy = effective_policy(runtime)
+                    # The purchase is planned from exactly what prepare generates from.
+                    policy = applied_policy(runtime, policy_path)
                     policy['character'] = facts
                     want = gear_buy(policy, facts, gear_tables)
                     if want and want != gear_loaded:
                         gear_refit_t = time.time()
                         try:
-                            result = prepare(runtime, None, facts)
+                            result = prepare(runtime, policy_path, facts)
                         except ValueError as e:
                             refit_log.append({'t': time.time(), 'trigger': 'gear', 'error': str(e)})
                             result = None
                         if result:
-                            gear_loaded = (result['gear']['buy'] or {}).get('id') if result.get('gear') else None
-                            pending = (f'gear-{base}-{int(time.time())}', time.time())
-                            m1.write(p['observer']/'reload.request', pending[0])
-                            refit_log.append({'t': time.time(), 'id': pending[0], 'trigger': 'gear', 'buy': gear_loaded})
+                            # Recorded as planned: even if the profile differs, the same
+                            # facts never request the same refit again.
+                            gear_loaded = want
+                            request_reload(f'gear-{base}', 'gear', result, buy=want,
+                                           profile_buy=((result.get('gear') or {}).get('buy') or {}).get('id'))
                 decided = choice.poll()
                 if decided:
                     # Single sync point: regenerate from observed facts and the chosen field, then ask r1_reload.
                     try:
-                        result = prepare(runtime, None, choice_facts)
+                        result = prepare(runtime, policy_path, choice_facts)
                     except ValueError as e:
                         refit_log.append({'t': time.time(), 'field': decided['field_id'], 'error': str(e)})
                         result = None
                     if result:
                         gear_loaded = ((result.get('gear') or {}).get('buy') or {}).get('id')
-                        pending = (f'refit-{base}-{int(time.time())}', time.time())
-                        m1.write(p['observer']/'reload.request', pending[0])
-                        refit_log.append({'t': time.time(), 'id': pending[0], 'trigger': decided['trigger'],
-                                          'field': decided['field_id'], 'decision': decided['decision'],
-                                          'served_by': decided['served_by'],
-                                          'classes': {k: sum(1 for v in result['kinds'].values() if v == k)
-                                                      for k in ('viable', 'spare', 'aggressive', 'threat')}})
+                        request_reload(f'refit-{base}', decided['trigger'], result, field=decided['field_id'],
+                                       decision=decided['decision'], served_by=decided['served_by'],
+                                       classes={k: sum(1 for v in result['kinds'].values() if v == k)
+                                                for k in ('viable', 'spare', 'aggressive', 'threat')})
             if pending:
                 done = [e for e in events if e['type'] == 'reloaded' and e['id'] == pending[0]]
                 if done and not done[-1]['ok']:
                     reason = 'reload_failed'; break
+                # OpenKore's reload reports success even when it kept the old config
+                # (a malformed file is only printed): the applied lockMap must be the generated one.
+                if done and pending[2] and done[-1].get('lockMap') not in (None, pending[2]):
+                    reason = 'reload_not_applied'; break
                 if done:
                     pending = None
                 elif time.time() - pending[1] > RELOAD_CONFIRM_S:
@@ -668,13 +720,22 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 reason = f'unexpected:{bad[0]["kind"]}'; break
     except KeyboardInterrupt:
         reason = 'interrupted'
+    except Exception as e:  # noqa: BLE001 - recorded in the summary, the client is stopped below
+        reason = f'error:{type(e).__name__}: {e}'
+        refit_log.append({'t': time.time(), 'error': traceback.format_exc(limit=4)})
     finally:
-        if alive(pid):
-            stop(runtime)
+        try:
+            if alive(pid):
+                stop(runtime)
+            else:
+                forget_exited(runtime)
+        except Exception as e:  # noqa: BLE001 - the summary must still be written
+            refit_log.append({'t': time.time(), 'stop_error': f'{type(e).__name__}: {e}'})
     out = summarize(read_events(p['events'], started), lock, started)
     out['field_decisions'] = [d for d in (json.loads(l) for l in p['decisions'].read_text(encoding='utf-8').splitlines())
                               if d['t'] >= started] if p['decisions'].exists() else []
     cpu = [r for r in res if r['cpu_s'] is not None]
+    gpu = [r['gpu_used_mib'] for r in res if r['gpu_used_mib'] is not None]
     out['refit_requests'] = refit_log
     out['progress'] = progress_report(runtime, started, lock)
     out.update({'ram_min_gib': round(ram_min / 2**30, 2), 'stop_reason': reason, 'started': started, 'ended': time.time(), 'pid': pid,
@@ -682,7 +743,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                               'cpu_pct_one_core': round(100 * (cpu[-1]['cpu_s'] - cpu[0]['cpu_s']) / (cpu[-1]['t'] - cpu[0]['t']), 2) if len(cpu) > 1 else None,
                               'client_ws_max_mib': round(max(r['client_ws'] for r in res) / 2**20) if res else None,
                               'ram_available_min_gib': round(min(r['ram_available'] for r in res) / 2**30, 2) if res else None,
-                              'gpu_used_mib': [min(r['gpu_used_mib'] for r in res), max(r['gpu_used_mib'] for r in res)] if res else None}})
+                              'gpu_used_mib': [min(gpu), max(gpu)] if gpu else None}})
     m1.write(summary or p['summary'], json.dumps(out, indent=1))
     print(json.dumps({k: out[k] for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'base_exp_per_h', 'deaths', 'time_share_s')}))
     return out
@@ -754,7 +815,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', choices=('preflight', 'prepare', 'start', 'watch', 'stop', 'report', 'progress', 'first-job',
                                             'campaign', 'class-refit'))
-    parser.add_argument('--job', default='Swordman', choices=('Swordman', 'Mage', 'Archer', 'Acolyte', 'Merchant', 'Thief'))
+    # Only classes the profile generator knows (skill prefix, build): another class
+    # would be changed irreversibly and then could not be refit.
+    parser.add_argument('--job', default='Swordman', choices=sorted(set(JOBS.values()) - {'Novice'}))
     parser.add_argument('--runtime', required=True, type=Path)
     parser.add_argument('--seconds', type=int, default=3600)
     parser.add_argument('--since', type=float, default=0)

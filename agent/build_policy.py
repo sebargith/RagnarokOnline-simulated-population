@@ -47,6 +47,14 @@ def load_size_fix(path=None):
     return json.loads(Path(path or ROOT/'config/p5-equipment.json').read_text(encoding='utf-8'))['size_fix']
 
 
+def hunt_rule(policy):
+    """The policy's hunt_field rule (the one whose action is 'hunt'), wherever it is listed."""
+    rule = next((r for r in policy['rules'] if 'hunt' in r['do']), None)
+    if rule is None:
+        raise ValueError('policy has no hunt rule')
+    return rule
+
+
 def can_wear(entry, progress, base_level):
     """Same rule as M1Progress::validate_equip, so the bridge will not refuse it."""
     gender = entry.get('gender', 'Both')

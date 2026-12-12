@@ -151,6 +151,25 @@ class Goto(unittest.TestCase):
             self.assertTrue(scalar_known(key) or key.startswith('r1_equip_'), key)
         self.assertEqual(r1.translate(POLICY, TABLES)['config']['lockMap'], POLICY['rules'][0]['do']['hunt']['field'])
 
+    def test_death_on_the_hunt_field_does_not_block_the_approach(self):
+        lock = POLICY['rules'][0]['do']['hunt']['field']
+        danger = r1.record_death({}, lock, POLICY['character']['level']['base'], 1.0)
+        with self.assertRaises(ValueError):  # hunting there: refused
+            r1.translate(POLICY, TABLES, danger)
+        result = r1.translate(POLICY, TABLES, danger, ('prontera', 153, 190))  # only passing through
+        self.assertEqual(result['config']['lockMap'], 'prontera')
+
+
+class GearKept(unittest.TestCase):
+    def test_owned_gear_for_a_later_level_is_not_sold(self):
+        policy = copy.deepcopy(POLICY)
+        policy['character'].update(job='Swordman', inventory={'1116': 1, '1201': 1, '1601': 1}, equipped=[1201])
+        policy['character']['level'] = {'base': 1, 'job': 1}
+        items = r1.translate(policy, TABLES)['items']
+        self.assertEqual(items['all'], '0 0 1')
+        self.assertEqual(items.get('1116'), '1 0 0')  # Katana (level 4): Swordman gear, kept
+        self.assertNotIn('1601', items)  # Rod: not for this class, sold
+
 
 class ServerWarps(unittest.TestCase):
     def test_renewal_only_links_are_neither_options_nor_routes(self):

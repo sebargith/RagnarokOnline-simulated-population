@@ -126,15 +126,24 @@ class RoleService:
         return out
 
     def submit(self, identity, messages, seed, cold=False, response_format=None):
+        """Always a future: a model's admission refusal (circuit opened meanwhile, full
+        queue, identity already waiting, prompt over budget) becomes an explicit error
+        result with fallback local_policy, never an exception in the caller's loop."""
         with self.lock:
             ready, reason = self._primary_ready()
         if ready:
-            return self._wrap(self.primary.submit(identity, messages, seed, cold, response_format),
-                              self.primary_name, False, None)
+            try:
+                return self._wrap(self.primary.submit(identity, messages, seed, cold, response_format),
+                                  self.primary_name, False, None)
+            except (RuntimeError, BufferError, ValueError) as e:
+                reason = f'{self.primary_name} refused: {type(e).__name__}: {e}'
         if self.fallback is not None:
             self._note('degraded_to_fallback', reason)
-            return self._wrap(self.fallback.submit(identity, messages, seed, cold, response_format),
-                              self.fallback_name, True, reason)
+            try:
+                return self._wrap(self.fallback.submit(identity, messages, seed, cold, response_format),
+                                  self.fallback_name, True, reason)
+            except (RuntimeError, BufferError, ValueError) as e:
+                reason = f'{reason}; {self.fallback_name} refused: {type(e).__name__}: {e}'
         self._note('unavailable', reason)
         return _done({'error': 'RoleUnavailable: ' + reason, 'role': self.role,
                       'served_by': None, 'degraded': True, 'fallback': 'local_policy'})
