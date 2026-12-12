@@ -22,8 +22,8 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - No demostrados en vivo: ≥ 4 h, muerte nueva con reaparición, r1_flee sin alas, recarga y equipo desde el lote B.
 - Verificar procesos, servicios y recursos antes de cualquier ejecución.
 ## Próxima acción
-Lote F: diseño de una página para R3 (Tarin + Nilo en un campo, chat/grupo, una necesidad comunicada,
-prueba breve sin acceso al estado privado del otro). Esperar aprobación antes de implementar.
+Diseño R3 escrito (docs/R3_DESIGN.md, lote F). Esperar aprobación y las tres decisiones de su final
+(idioma del chat, regalar o vender, alcance de S0); luego implementar por pasos S0–S6 con prueba corta cada uno.
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
 docs/CURRENT_STATE.md; docs/ROADMAP.md; docs/ARCHITECTURE.md; docs/research/AUDIT-2026-12.md.

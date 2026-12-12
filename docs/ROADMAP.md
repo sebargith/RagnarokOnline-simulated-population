@@ -29,7 +29,7 @@ Estado verificado en [CURRENT_STATE](CURRENT_STATE.md); roadmap anterior (M0–M
 
 Alcance mínimo: Tarin y Nilo en el mismo campo, cada uno con su supervisor y su memoria aislada.
 
-1. **Diseño de una página** (lote F): broker de inferencia compartido (una cola para Groq y Ollama,
+1. **Diseño de una página** (lote F, propuesto en [R3_DESIGN](R3_DESIGN.md)): broker de inferencia compartido (una cola para Groq y Ollama,
    respeta `retry-after`), controlador de conversación bot-bot con límite de turnos, memoria de relaciones
    por identidad, comercio junto a `auto` (proponer → validar → aplicar), métricas sociales.
 2. **Percepción:** chat, grupo y susurros llegan como eventos del observador; nada del estado privado del otro.

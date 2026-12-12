@@ -47,5 +47,5 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
 
 ## Siguiente
 
-Lote F de la auditoría: diseño de una página para R3 (dos agentes, chat/grupo, memoria de relaciones, comercio junto a `auto`,
-métricas sociales). Los lotes D (archivar código congelado) y G (limpieza del repositorio) esperan OK del usuario.
+Diseño R3 propuesto en [R3_DESIGN](R3_DESIGN.md) (lote F): espera aprobación y tres decisiones del usuario (idioma del chat,
+regalar o vender, alcance de S0). Los lotes D (archivar código congelado) y G (limpieza del repositorio) esperan OK.
