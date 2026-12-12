@@ -32,11 +32,15 @@ run_r1.py (supervisor, 1 por personaje) ──reload──▶ OpenKore auto + pl
   - `r1_observer`: muestras y eventos en `mainLoop_post` (también fuera de `AI_pre`); solo lee;
   - `r1_reload`: toma `reload.request` de forma atómica y recarga el perfil;
   - `r1_flee`: sin Fly Wing, huye por la ruta nativa sin atacar;
-  - `r1_equip`: equipa el plan de equipo por ranura, con reintentos acotados (`equip_requested`, `equip_gave_up`).
+  - `r1_equip`: equipa el plan de equipo por ranura, con reintentos acotados (`equip_requested`, `equip_gave_up`);
+  - `r1_live`: solo mientras la vista de juego lo pide (`live.want`), reemplaza `live.json` 5 veces por segundo con
+    posición, ruta, monstruos, jugadores, NPC y portales; sin vista no escribe nada.
 - **Puente** `bridge/m1_bridge.pl` (`--ai=manual`): solo pasos irreversibles (tutorial, Job Changer, comercio
   explícito). Con `local_recovery: false` no activa la curación ni la exploración propias.
 - **Panel** `scripts/r1_panel.py` + `tools/r1_panel.html`: servidor local de solo lectura sobre `events.jsonl`,
-  abierto como ventana de Edge `--app`; se apaga solo tras 90 s sin peticiones.
+  abierto como ventana de Edge `--app`; se apaga solo tras 90 s sin peticiones. Elige entre todos los bots,
+  muestra estadísticas de la sesión (las mismas funciones que el supervisor) y abre la vista de juego
+  (`tools/r1_view.html`): el mapa real desde `vendor/openkore/fields` con el bot, su ruta y lo que ve.
 
 ## Modelos
 

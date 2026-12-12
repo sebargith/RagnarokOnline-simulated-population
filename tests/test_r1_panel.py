@@ -43,5 +43,51 @@ class ReadFrom(unittest.TestCase):
         self.assertEqual(r1_panel.read_from(Path(self.dir.name)/'none.jsonl', -1), (0, []))
 
 
+
+class Session(unittest.TestCase):
+    def test_session_starts_at_the_last_in_game_after_a_gap(self):
+        ev = [{'t': 0, 'type': 'in_game'}, {'t': 10, 'type': 'sample'}, {'t': 20, 'type': 'in_game'},  # reconnect
+              {'t': 1000, 'type': 'in_game'}, {'t': 1005, 'type': 'kill'}]
+        self.assertEqual(r1_panel.session(ev), ev[3:])
+        self.assertEqual(r1_panel.session(ev[:3]), ev[:3])
+
+    def test_monsters_merge_across_gear_sets_weighted_by_measured_kills(self):
+        rows = [{'name': 'Poring', 'name_id': 1002, 'kills': 3, 'measured': 3, 'ttk_s_median': 2.0, 'hits_per_kill': 2,
+                 'miss_rate': 0, 'dmg_taken_per_kill': 0},
+                {'name': 'Poring', 'name_id': 1002, 'kills': 1, 'measured': 1, 'ttk_s_median': 6.0, 'hits_per_kill': 6,
+                 'miss_rate': 0, 'dmg_taken_per_kill': 4},
+                {'name': 'Lunatic', 'name_id': 1063, 'kills': 9, 'measured': 0, 'ttk_s_median': None,
+                 'hits_per_kill': None, 'miss_rate': None, 'dmg_taken_per_kill': None}]
+        merged = r1_panel.merge_monsters(rows)
+        self.assertEqual([m['name'] for m in merged], ['Lunatic', 'Poring'])
+        self.assertEqual((merged[1]['kills'], merged[1]['ttk_s_median'], merged[1]['dmg_taken_per_kill']), (4, 3.0, 1.0))
+        self.assertIsNone(merged[0]['ttk_s_median'])
+
+
+class Field(unittest.TestCase):
+    def test_reads_the_pinned_field_file_and_refuses_paths(self):
+        if not (r1_panel.FIELDS/'prontera.fld2.gz').exists():
+            self.skipTest('OpenKore fields unavailable')
+        f = r1_panel.field('prontera')
+        import base64
+        self.assertEqual(len(base64.b64decode(f['cells'])), f['w'] * f['h'])
+        for bad in ('../secrets', 'a/b', 'c:x', 'prontera.fld2', '', 'no_such_map'):
+            self.assertIsNone(r1_panel.field(bad), bad)
+
+
+class Live(unittest.TestCase):
+    def test_asks_for_frames_and_returns_the_newest(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            self.assertEqual(r1_panel.live(base), {})  # no observer dir: nothing is created
+            (base/'observer').mkdir()
+            self.assertEqual(r1_panel.live(base), {})
+            self.assertTrue((base/'observer/live.want').exists())
+            (base/'observer/live.json').write_text(json.dumps({'t': 1, 'map': 'prontera'}))
+            frame = r1_panel.live(base)
+            self.assertEqual(frame['map'], 'prontera')
+            self.assertGreater(frame['age_s'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

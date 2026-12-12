@@ -1,8 +1,16 @@
-"""R1 live panel: a local web page that follows one character's observer events.
+"""R1 live panel: a local web page that follows the characters' observer events.
 
-Read-only and light: it serves one HTML page on 127.0.0.1 and hands the browser
-only the new lines of runtime/<character>/observer/events.jsonl (by byte offset).
+Read-only and light: it serves the pages on 127.0.0.1 and hands the browser only
+the new lines of runtime/<character>/observer/events.jsonl (by byte offset).
 No GPU, no game connection, no model; the client and the supervisor are untouched.
+
+Every character in DIRS can be picked in the window (?bot=); /bots lists them with
+their status and session numbers, /stats gives one character's session statistics
+(scripts/run_r1.py summarize + agent/progress.py report over its events), and the
+"game view" (/view) draws the current map from OpenKore's field files with the
+character, its route, monsters, players, NPCs and portals from bridge/r1/r1_live.pl.
+That plugin only writes runtime/<character>/observer/live.json while the view keeps
+touching live.want, so a closed view costs the client nothing.
 
   python scripts/r1_panel.py --runtime "D:/Ragnarok Agents/runtime" --character nilo
   then open http://127.0.0.1:8790/
@@ -13,6 +21,9 @@ few seconds; the server stops once the window has been closed (no request for
 IDLE_STOP_S), since Edge hands the window to another of its processes. tools/r1-panel.cmd starts it without a console.
 """
 import argparse
+import base64
+import gzip
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -27,6 +38,9 @@ DIRS = {'tarin': 'r1', 'nilo': 'r1-nilo'}  # scripts/run_r1.py CHARACTERS
 FIRST_BYTES = 3 * 2**20  # first load: at most the tail of the file
 CHUNK_BYTES = 2**20      # each poll: at most this much new text
 IDLE_STOP_S, FIRST_REQUEST_S = 90, 90  # --window: stop after the window is gone
+FIELDS = ROOT.parent/'vendor/openkore/fields'  # OpenKore .fld2(.gz): uint16 width, height, then one byte per cell
+SESSION_GAP_S = 120  # a new session starts at an in_game event after this long without events
+STATS_EVERY_S = 10   # /stats recomputes a character at most this often
 
 
 def names():
@@ -73,7 +87,185 @@ def read_from(path, offset):
     return offset + len(data), events
 
 
-def handler(base, page, labels, seen=None):
+@lru_cache(maxsize=8)
+def field(name):
+    """{'w', 'h', 'cells': base64 bytes, row 0 = south} for a map, or None without a field file."""
+    if not name or any(c in name for c in '/\\.:'):
+        return None
+    for path in (FIELDS/f'{name}.fld2.gz', FIELDS/f'{name}.fld2'):
+        if path.exists():
+            raw = path.read_bytes()
+            raw = gzip.decompress(raw) if path.suffix == '.gz' else raw
+            w, h = int.from_bytes(raw[0:2], 'little'), int.from_bytes(raw[2:4], 'little')
+            cells = raw[4:4 + w * h]
+            if len(cells) == w * h:
+                return {'map': name, 'w': w, 'h': h, 'cells': base64.b64encode(cells).decode('ascii')}
+    return None
+
+
+def session(events):
+    """Events of the latest session: from the last in_game that follows a gap (a new client start)."""
+    start = 0
+    for i, e in enumerate(events):
+        if e.get('type') == 'in_game' and (i == 0 or e['t'] - events[i - 1]['t'] > SESSION_GAP_S):
+            start = i
+    return events[start:]
+
+
+def all_events(path):
+    if not path.exists():
+        return []
+    out = []
+    with path.open('rb') as f:
+        for line in f:
+            try:
+                out.append(json.loads(line.decode('utf-8', errors='replace')))
+            except ValueError:
+                continue
+    return out
+
+
+class Stats:
+    """Session statistics per character, recomputed only when its events changed."""
+    def __init__(self):
+        self.cache, self.lock = {}, threading.Lock()
+
+    def get(self, bot, base):
+        path = base/'observer/events.jsonl'
+        key = (path.stat().st_size, path.stat().st_mtime) if path.exists() else None
+        with self.lock:
+            hit = self.cache.get(bot)
+            if hit and (hit[0] == key or time.time() - hit[1] < STATS_EVERY_S):
+                return hit[2]
+        out = compute_stats(session(all_events(path)), base)
+        with self.lock:
+            self.cache[bot] = (key, time.time(), out)
+        return out
+
+
+def compute_stats(events, base):
+    import sys
+    sys.path[:0] = [str(ROOT), str(ROOT/'scripts')]
+    import run_r1
+    from agent import progress
+    samples = [e for e in events if e.get('type') == 'sample' and e.get('connected')]
+    if not samples:
+        return {'session': None}
+    decision = base/'field.json'
+    lock = json.loads(decision.read_text(encoding='utf-8')).get('field_id') if decision.exists() else None
+    summary = run_r1.summarize(events, lock or samples[-1]['map'])
+    hunt = {lock or samples[-1]['map']} | {e['lockMap'] for e in events if e.get('type') == 'reloaded' and e.get('ok')
+                                           and e.get('lockMap') and e['lockMap'] not in run_r1.build_r1_profile.SUPPLY_MAPS}
+    report = progress.report(events, tables()['equipment'], tables()['loot'], hunt)
+    first, last = samples[0], samples[-1]
+    return {'session': {
+        'start': first['t'], 'last': last['t'], 'span_s': summary['span_s'],
+        'kills': summary['kills'], 'kills_per_h': summary['kills_per_h'],
+        'base_exp': summary['base_exp'], 'job_exp': summary['job_exp'],
+        'base_exp_per_h': summary['base_exp_per_h'], 'job_exp_per_h': summary['job_exp_per_h'],
+        'deaths': len(summary['deaths']), 'teleports': summary['teleports'], 'flees': len(summary['flees']),
+        'zeny': {'start': first.get('zeny'), 'end': last.get('zeny')},
+        'level': summary['level'], 'time_share_s': summary['time_share_s'], 'maps': summary['maps_visited'],
+        'unexpected': len(summary['unexpected']) if 'unexpected' in summary else None},
+        'by_monster': [{k: r.get(k) for k in ('name', 'name_id', 'kills', 'ttk_s_median', 'hits_per_kill',
+                                              'miss_rate', 'dmg_taken_per_kill')}
+                       for r in merge_monsters(report.get('by_monster', []))][:8],
+        'by_field': report.get('by_field', {}),
+        'wealth': report.get('wealth'), 'power': {k: report['power'][k] for k in ('start', 'end')}
+        if report.get('power') else None}
+
+
+def merge_monsters(rows):
+    """progress.report splits a monster by gear set; the panel shows one row per monster."""
+    out = {}
+    for r in rows:
+        m = out.setdefault(r['name_id'], {'name': r['name'], 'name_id': r['name_id'], 'kills': 0, '_w': []})
+        m['kills'] += r['kills']
+        m['_w'].append(r)
+    merged = []
+    for m in out.values():
+        def avg(key):
+            vals = [(r[key], r['measured']) for r in m['_w'] if r.get(key) is not None and r.get('measured')]
+            n = sum(w for _, w in vals)
+            return round(sum(v * w for v, w in vals) / n, 2) if n else None
+        merged.append({'name': m['name'], 'name_id': m['name_id'], 'kills': m['kills'],
+                       'ttk_s_median': avg('ttk_s_median'), 'hits_per_kill': avg('hits_per_kill'),
+                       'miss_rate': avg('miss_rate'), 'dmg_taken_per_kill': avg('dmg_taken_per_kill')})
+    return sorted(merged, key=lambda r: -r['kills'])
+
+
+@lru_cache(maxsize=1)
+def tables():
+    import sys
+    sys.path[:0] = [str(ROOT), str(ROOT/'scripts')]
+    import build_r1_profile
+    return {'equipment': build_r1_profile.build_policy.load_equipment(),
+            'loot': json.loads((ROOT/'config/p5-loot.json').read_text(encoding='utf-8'))['items']}
+
+
+def last_sample(path, tail=256 * 1024):
+    """The newest sample in the file and the time of its newest event, reading only the tail."""
+    if not path.exists():
+        return None, None
+    size = path.stat().st_size
+    with path.open('rb') as f:
+        f.seek(max(0, size - tail))
+        lines = f.read().split(b'\n')
+    newest = None
+    for line in reversed(lines):
+        try:
+            e = json.loads(line.decode('utf-8', errors='replace'))
+        except ValueError:
+            continue
+        newest = newest or e.get('t')
+        if e.get('type') == 'sample' and e.get('connected'):
+            return e, newest
+    return None, newest
+
+
+def bots(runtime, stats):
+    out = []
+    for bot, d in sorted(DIRS.items()):
+        base = runtime/d
+        s, newest = last_sample(base/'observer/events.jsonl')
+        try:
+            sess = stats.get(bot, base)['session']
+        except Exception:  # statistics are optional for the list
+            sess = None
+        out.append({'bot': bot, 'name': bot.title(), 'registered': (base/'processes.json').exists(),
+                    'last_t': newest, 'map': s and s.get('map'), 'x': s and s.get('x'), 'y': s and s.get('y'),
+                    'level': s and s.get('level'), 'job_id': s and s.get('job_id'),
+                    'hp': s and s.get('hp'), 'hp_max': s and s.get('hp_max'), 'dead': s and s.get('dead'),
+                    'session': sess and {k: sess[k] for k in ('span_s', 'kills', 'kills_per_h', 'base_exp_per_h',
+                                                              'job_exp_per_h', 'deaths')}})
+    return out
+
+
+def live(base):
+    """Ask r1_live for frames (touch live.want) and return the newest one, if any."""
+    observer = base/'observer'
+    if not observer.is_dir():
+        return {}
+    want = observer/'live.want'
+    try:
+        want.touch()
+    except OSError:
+        pass
+    path = observer/'live.json'
+    for _ in range(3):  # the plugin replaces the file atomically; a race only costs a retry
+        try:
+            frame = json.loads(path.read_bytes().decode('utf-8', errors='replace'))
+            frame['age_s'] = round(time.time() - frame.get('t', 0), 2)
+            return frame
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            time.sleep(0.02)
+    return {}
+
+
+def handler(runtime, pages, labels, first_bot, seen=None):
+    stats = Stats()
     class Panel(BaseHTTPRequestHandler):
         def send(self, body, kind='application/json'):
             raw = body.encode('utf-8') if isinstance(body, str) else body
@@ -88,15 +280,29 @@ def handler(base, page, labels, seen=None):
             if seen is not None:
                 seen[0] = time.time()
             url = urlparse(self.path)
-            if url.path == '/':
-                self.send(page, 'text/html')
+            query = parse_qs(url.query)
+            bot = query.get('bot', [first_bot])[0]
+            if bot not in DIRS:
+                return self.send_error(404)
+            base = runtime/DIRS[bot]
+            if url.path in pages:
+                self.send(pages[url.path], 'text/html')
+            elif url.path == '/bots':
+                self.send(json.dumps({'first': first_bot, 'bots': bots(runtime, stats)}))
+            elif url.path == '/stats':
+                self.send(json.dumps(stats.get(bot, base)))
+            elif url.path == '/live':
+                self.send(json.dumps(live(base)))
+            elif url.path == '/field':
+                data = field(query.get('map', [''])[0])
+                self.send(json.dumps(data)) if data else self.send_error(404)
             elif url.path == '/events':
-                offset = int(parse_qs(url.query).get('offset', ['-1'])[0])
+                offset = int(query.get('offset', ['-1'])[0])
                 nxt, events = read_from(base/'observer/events.jsonl', offset)
                 self.send(json.dumps({'offset': nxt, 'events': events}))
             elif url.path == '/state':
-                field = base/'field.json'
-                decision = json.loads(field.read_text(encoding='utf-8')) if field.exists() else {}
+                chosen = base/'field.json'
+                decision = json.loads(chosen.read_text(encoding='utf-8')) if chosen.exists() else {}
                 self.send(json.dumps({'client_registered': (base/'processes.json').exists(),
                                       'field': {k: decision.get(k) for k in ('field_id', 'decision', 'reason',
                                                                              'served_by', 't', 'trigger')}}))
@@ -133,10 +339,11 @@ def main():
     parser.add_argument('--port', type=int, default=8790)
     parser.add_argument('--window', action='store_true', help='open as its own window; port 0 = any free port')
     args = parser.parse_args()
-    base = args.runtime.resolve()/DIRS[args.character]
-    page = (ROOT/'tools/r1_panel.html').read_text(encoding='utf-8').replace('__CHARACTER__', args.character.title())
+    runtime = args.runtime.resolve()
+    pages = {'/': (ROOT/'tools/r1_panel.html').read_text(encoding='utf-8'),
+             '/view': (ROOT/'tools/r1_view.html').read_text(encoding='utf-8')}
     port, seen = (0, [None]) if args.window else (args.port, None)
-    server = ThreadingHTTPServer(('127.0.0.1', port), handler(base, page, names(), seen))
+    server = ThreadingHTTPServer(('127.0.0.1', port), handler(runtime, pages, names(), args.character, seen))
     url = f'http://127.0.0.1:{server.server_address[1]}/'
     if args.window:
         threading.Thread(target=server.serve_forever, daemon=True).start()

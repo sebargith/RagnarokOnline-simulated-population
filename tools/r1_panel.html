@@ -2,17 +2,18 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>R1 · __CHARACTER__</title>
+<title>R1 · Panel</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23257de0%27/%3E%3Cpath d=%27M9 23V9h8a4.5 4.5 0 0 1 0 9h-8m7 0 6 5%27 stroke=%27white%27 stroke-width=%273%27 fill=%27none%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
 <style>
-:root {
+:root { --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac;
   --surface-0: #f4f4f2; --surface-1: #ffffff; --border: #e2e2de;
   --text-primary: #191919; --text-secondary: #666666;
   --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --accent: #257de0;
 }
 @media (prefers-color-scheme: dark) {
   :root { color-scheme: dark; --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
-    --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced; }
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced;
+    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px 20px; background: var(--surface-0); color: var(--text-primary);
@@ -46,17 +47,41 @@ ul { list-style: none; margin: 0; padding: 0; }
 .log li:last-child { border-bottom: 0; }
 .log time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .log { max-height: 560px; overflow-y: auto; }
+.bots { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.bot { text-align: left; font: inherit; color: inherit; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+.bot[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.bot .n { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.bot .m { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.btn { font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px;
+  padding: 6px 14px; cursor: pointer; }
+.btn:hover { filter: brightness(1.1); }
+.stats { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 12px; margin-bottom: 12px; align-items: start; }
+.share { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 6px 0 8px; background: var(--surface-1); }
+.share > div { height: 100%; }
+.share > div:first-child { border-radius: 4px 0 0 4px; } .share > div:last-child { border-radius: 0 4px 4px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-secondary); }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px;
+  background: var(--c); vertical-align: -1px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; color: var(--text-secondary); font-size: 12px; padding: 2px 4px 4px 0; }
+td { padding: 3px 4px 3px 0; border-top: 1px solid var(--border); }
+th:not(:first-child), td:not(:first-child) { text-align: right; }
+@media (max-width: 1000px) { .stats { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 640px) { .tiles, .grid { grid-template-columns: 1fr 1fr; } .grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
+<section class="bots" id="bots" aria-label="Bots"></section>
+
 <header>
-  <h1>__CHARACTER__</h1>
+  <h1 id="title">–</h1>
   <span class="sub" id="klass"></span>
   <span class="pill" id="status"><span class="dot"></span><span>conectando…</span></span>
   <span class="muted" id="where"></span>
-  <select id="window" aria-label="Ventana de métricas">
+  <button class="btn" id="view" title="Abre una ventana que sigue al bot sobre el mapa del juego">Ver en el juego</button>
+  <select id="window" aria-label="Ventana de métricas" style="margin-left: 0">
     <option value="15">Últimos 15 min</option>
     <option value="60" selected>Última hora</option>
     <option value="240">Últimas 4 h</option>
@@ -68,6 +93,34 @@ ul { list-style: none; margin: 0; padding: 0; }
   <div class="tile"><div class="v" id="kph">–</div><div class="l">Kills por hora</div></div>
   <div class="tile"><div class="v" id="xph">–</div><div class="l">EXP base por hora</div></div>
   <div class="tile"><div class="v" id="deaths">–</div><div class="l">Muertes</div></div>
+</section>
+
+<section class="stats" aria-label="Estadísticas de la sesión">
+  <div class="card">
+    <h2 id="sesstitle">Sesión actual</h2>
+    <div class="row"><span>Duración</span><span id="s_span">–</span></div>
+    <div class="row"><span>Kills · por hora</span><span id="s_kills">–</span></div>
+    <div class="row"><span>EXP base · por hora</span><span id="s_bexp">–</span></div>
+    <div class="row"><span>EXP job · por hora</span><span id="s_jexp">–</span></div>
+    <div class="row"><span>Niveles</span><span id="s_lv">–</span></div>
+    <div class="row"><span>Zeny</span><span id="s_zeny">–</span></div>
+    <div class="row"><span>Muertes · huidas · alas</span><span id="s_risk">–</span></div>
+    <div class="row"><span>Eventos inesperados</span><span id="s_unexp">–</span></div>
+    <h2 style="margin-top: 12px">En qué se fue el tiempo</h2>
+    <div class="share" id="share" role="img" aria-label="Reparto del tiempo de la sesión"></div>
+    <div class="legend" id="sharelegend"></div>
+  </div>
+  <div class="card">
+    <h2>Por monstruo</h2>
+    <table><thead><tr><th>Monstruo</th><th>Kills</th><th title="Mediana de segundos por kill">s/kill</th>
+      <th>Golpes</th><th title="Daño recibido por kill">Daño</th></tr></thead><tbody id="bymon"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Por campo (caza)</h2>
+    <table><thead><tr><th>Mapa</th><th>Caza</th><th>Kills/h</th><th>EXP/h</th></tr></thead><tbody id="byfield"></tbody></table>
+    <h2 style="margin-top: 14px">Comparación de bots</h2>
+    <table><thead><tr><th>Bot</th><th>Sesión</th><th>Kills/h</th><th>EXP/h</th><th>Muertes</th></tr></thead><tbody id="compare"></tbody></table>
+  </div>
 </section>
 
 <div class="grid">
@@ -116,7 +169,10 @@ const CLASSES = {0: 'Novice', 1: 'Swordman', 2: 'Mage', 3: 'Archer', 4: 'Acolyte
 const TRAIL_S = 15 * 60;
 const SHOWN = new Set(['kill', 'died', 'level', 'reloaded', 'flee', 'equip_requested', 'equip_gave_up', 'map',
   'npc_talk', 'teleport', 'disconnected', 'in_game', 'zeny']);
-let offset = -1, events = [], names = {items: {}, monsters: {}}, state = {};
+let offset = -1, events = [], names = {items: {}, monsters: {}}, state = {}, bot = '', botList = [], stats = null, gen = 0;
+const SHARE = [['hunt', 'Cazando', '--c1'], ['rest', 'Descansando', '--c3'], ['travel', 'Viajando', '--c2'],
+  ['supply', 'Abasteciendo', '--c4'], ['dead', 'Muerto', '--c5']];
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('r1-panel') : null;
 const $ = id => document.getElementById(id);
 const fmt = n => n == null ? '–' : Math.round(n).toLocaleString('es');
 const item = id => names.items[String(id)] || `#${id}`;
@@ -187,6 +243,12 @@ function render() {
     const inv = Object.entries(s.inventory || {}).filter(([i, n]) => n > 0)
       .map(([i, n]) => [i, worn.has(i) ? n - 1 : n]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
     $('inventory').replaceChildren(...inv.slice(0, 10).map(([i, n]) => li(`${item(i)} × ${n}`)));
+  } else {  // no sample for this bot (yet): clear what the previous bot left
+    $('klass').textContent = ''; $('where').textContent = 'sin muestras';
+    for (const id of ['hp', 'lvb', 'lvj', 'weight', 'zeny', 'ai', 'stats']) $(id).textContent = '–';
+    for (const id of ['hpbar', 'expbar', 'jexpbar']) $(id).style.width = '0';
+    $('equipped').replaceChildren(); $('inventory').replaceChildren();
+    const c = $('trail'); c.getContext('2d').clearRect(0, 0, c.width, c.height); $('trailtitle').textContent = 'Recorrido';
   }
   const win = samples.filter(e => e.t >= since);
   const span = win.length > 1 ? win[win.length - 1].t - win[0].t : 0;
@@ -239,9 +301,89 @@ function drawTrail(samples, s, now) {
   g.fillText(`(${s.x}, ${s.y})`, Math.min(cx + 9, w - 70), Math.max(cy - 8, 14));
 }
 
+const dur = s => s == null ? '–' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.round(s / 60)} min`;
+const perh = (n, h) => `${fmt(n)}${h == null ? '' : ' · ' + fmt(h) + '/h'}`;
+function row(cells) { const tr = document.createElement('tr');
+  for (const c of cells) { const td = document.createElement('td'); td.textContent = c ?? '–'; tr.append(td); } return tr; }
+
+function renderStats() {
+  const S = stats && stats.session;
+  $('sesstitle').textContent = S ? `Sesión actual · desde ${hhmm(S.start).slice(0, 5)}` : 'Sesión actual';
+  $('s_span').textContent = S ? dur(S.span_s) : 'sin datos';
+  $('s_kills').textContent = S ? perh(S.kills, S.kills_per_h) : '–';
+  $('s_bexp').textContent = S ? perh(S.base_exp, S.base_exp_per_h) : '–';
+  $('s_jexp').textContent = S ? perh(S.job_exp, S.job_exp_per_h) : '–';
+  const L = S && S.level;
+  $('s_lv').textContent = L && L.start && L.end ? `${L.start.base}/${L.start.job} → ${L.end.base}/${L.end.job}` : '–';
+  const z = S && S.zeny, dz = z && z.end != null && z.start != null ? z.end - z.start : null;
+  $('s_zeny').textContent = z ? `${fmt(z.end)} (${dz >= 0 ? '+' : ''}${fmt(dz)})` : '–';
+  $('s_risk').textContent = S ? `${S.deaths} · ${S.flees} · ${S.teleports}` : '–';
+  $('s_unexp').textContent = S ? fmt(S.unexpected) : '–';
+  const share = (S && S.time_share_s) || {}, total = Object.values(share).reduce((a, b) => a + b, 0);
+  $('share').replaceChildren(...SHARE.filter(([k]) => share[k] > 0).map(([k, l, c]) => {
+    const d = document.createElement('div'); d.style.flex = String(share[k]); d.style.background = `var(${c})`;
+    d.title = `${l}: ${dur(share[k])} (${Math.round(100 * share[k] / total)} %)`; return d; }));
+  $('sharelegend').replaceChildren(...SHARE.filter(([k]) => share[k] > 0).map(([k, l, c]) => {
+    const sp = document.createElement('span'); sp.style.setProperty('--c', `var(${c})`);
+    sp.textContent = `${l} ${Math.round(100 * share[k] / total)} %`; return sp; }));
+  const mons = (stats && stats.by_monster) || [];
+  $('bymon').replaceChildren(...(mons.length ? mons.map(m => row([m.name || names.monsters[m.name_id] || m.name_id, fmt(m.kills),
+    m.ttk_s_median == null ? '–' : m.ttk_s_median.toFixed(1), m.hits_per_kill == null ? '–' : m.hits_per_kill.toFixed(1),
+    m.dmg_taken_per_kill == null ? '–' : fmt(m.dmg_taken_per_kill)])) : [row(['sin kills en la sesión', '', '', '', ''])]));
+  const fields = Object.entries((stats && stats.by_field) || {}).filter(([, f]) => f.hunt_s > 0).sort((a, b) => b[1].hunt_s - a[1].hunt_s);
+  $('byfield').replaceChildren(...(fields.length ? fields.map(([m, f]) => row([m, dur(f.hunt_s), fmt(f.kills_per_hunt_h), fmt(f.base_exp_per_hunt_h)]))
+    : [row(['sin caza en la sesión', '', '', ''])]));
+  $('compare').replaceChildren(...botList.map(b => { const s = b.session || {};
+    return row([b.name, b.session ? dur(s.span_s) : '–', fmt(s.kills_per_h), fmt(s.base_exp_per_h), b.session ? fmt(s.deaths) : '–']); }));
+}
+
+function renderBots() {
+  const now = Date.now() / 1000;
+  $('bots').replaceChildren(...botList.map(b => {
+    const el = document.createElement('button'); el.className = 'bot'; el.setAttribute('aria-pressed', String(b.bot === bot));
+    const live = b.last_t && now - b.last_t < 20;
+    const n = document.createElement('div'); n.className = 'n';
+    const d = document.createElement('span'); d.className = 'dot';
+    d.style.background = live ? 'var(--good)' : b.registered ? 'var(--warning)' : 'var(--text-secondary)';
+    n.append(d, document.createTextNode(b.name));
+    const m = document.createElement('div'); m.className = 'm';
+    const lv = b.level ? `Nv ${b.level.base}/${b.level.job}` : 'sin datos';
+    m.textContent = `${live ? 'en juego' : b.registered ? 'sin muestras' : 'detenido'} · ${lv}${b.map ? ' · ' + b.map : ''}`;
+    const k = document.createElement('div'); k.className = 'm';
+    k.textContent = b.session ? `${fmt(b.session.kills_per_h)} kills/h · ${fmt(b.session.base_exp_per_h)} EXP/h` : '–';
+    el.append(n, m, k); el.onclick = () => selectBot(b.bot, true); return el; }));
+}
+
+async function pollBots() {
+  try { const r = await (await fetch('/bots')).json(); botList = r.bots;
+    if (!bot) selectBot((r.bots.find(b => b.registered) || r.bots.find(b => b.bot === r.first) || r.bots[0]).bot, false);
+    renderBots(); renderStats(); } catch (err) {}
+  setTimeout(pollBots, document.hidden ? 30000 : 10000);
+}
+
+async function pollStats() {
+  const mine = gen;
+  try { const s = await (await fetch(`/stats?bot=${bot}`)).json(); if (mine === gen) { stats = s; renderStats(); } } catch (err) {}
+}
+
+function selectBot(b, broadcast) {
+  if (b === bot) return;
+  bot = b; gen++; offset = -1; events = []; stats = null; state = {};
+  const name = b[0].toUpperCase() + b.slice(1);
+  $('title').textContent = name; document.title = `R1 · ${name}`;
+  history.replaceState(null, '', `?bot=${b}`);
+  if (broadcast && channel) channel.postMessage({bot: b});
+  renderBots(); renderStats(); render(); fetchState(); pollStats();
+}
+if (channel) channel.onmessage = e => e.data && e.data.bot && selectBot(e.data.bot, false);
+
+$('view').onclick = () => window.open(`/view?bot=${bot}`, `r1view`, 'popup,width=1180,height=800');
+
 async function poll() {
+  const mine = gen;
   try {
-    const r = await (await fetch(`/events?offset=${offset}`)).json();
+    const r = await (await fetch(`/events?bot=${bot}&offset=${offset}`)).json();
+    if (mine !== gen) throw 'switched';
     if (offset >= 0 && r.offset < offset) events = [];
     offset = r.offset;
     if (r.events.length) {
@@ -251,18 +393,23 @@ async function poll() {
     }
     render();
   } catch (err) {
-    $('status').lastElementChild.textContent = 'panel sin conexión';
+    if (err !== 'switched') $('status').lastElementChild.textContent = 'panel sin conexión';
   }
   setTimeout(poll, r_delay());
 }
 const r_delay = () => document.hidden ? 15000 : 3000;
-async function pollState() {
-  try { state = await (await fetch('/state')).json(); } catch (err) {}
-  setTimeout(pollState, 10000);
+async function fetchState() {
+  const mine = gen;
+  try { const s = await (await fetch(`/state?bot=${bot}`)).json(); if (mine === gen) state = s; } catch (err) {}
 }
+async function pollState() { await fetchState(); await pollStats(); setTimeout(pollState, 10000); }
 $('window').addEventListener('change', render);
 window.addEventListener('resize', render);
-fetch('/names').then(r => r.json()).then(n => { names = n; pollState(); poll(); });
+bot = '';
+const wanted = new URLSearchParams(location.search).get('bot');
+fetch('/names').then(r => r.json()).then(async n => { names = n;
+  if (wanted) selectBot(wanted, false);
+  await pollBots(); pollState(); poll(); });
 </script>
 </body>
 </html>

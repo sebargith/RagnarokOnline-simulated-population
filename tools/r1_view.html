@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>R1 · En el juego</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23257de0%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%276%27 fill=%27white%27/%3E%3C/svg%3E">
+<style>
+:root { --hud: rgba(17, 17, 17, .78); --hud-border: rgba(255, 255, 255, .12); --text: #efefef; --muted: #9c9c9c;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --accent: #338ced; --sp: #338ced; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b0d0c; color: var(--text); overflow: hidden;
+  font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+canvas#world { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; }
+canvas#world.drag { cursor: grabbing; }
+.hud { position: fixed; background: var(--hud); border: 1px solid var(--hud-border); border-radius: 10px;
+  padding: 10px 12px; backdrop-filter: blur(6px); }
+#who { top: 12px; left: 12px; width: 270px; }
+#who .name { font-size: 16px; font-weight: 600; }
+#who .sub { color: var(--muted); }
+.bar { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .12); overflow: hidden; margin: 3px 0 6px; }
+.bar > div { height: 100%; width: 0; border-radius: 4px; transition: width .25s; }
+.kv { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+#tools { top: 12px; right: 12px; display: flex; gap: 8px; align-items: center; }
+select, button { font: inherit; color: var(--text); background: rgba(255, 255, 255, .08); border: 1px solid var(--hud-border);
+  border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
+#mini { bottom: 12px; left: 12px; padding: 6px; }
+#mini canvas { display: block; width: 180px; height: 180px; image-rendering: pixelated; cursor: pointer; }
+#legend { bottom: 12px; right: 12px; display: grid; grid-template-columns: auto auto; gap: 2px 14px; color: var(--muted); }
+#legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  margin-right: 6px; background: var(--c); vertical-align: -1px; }
+#notice { top: 50%; left: 50%; transform: translate(-50%, -50%); max-width: 440px; text-align: center; display: none; }
+#nearby { top: 236px; left: 12px; width: 270px; max-height: calc(100vh - 470px); overflow-y: auto; }
+#nearby h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 4px; }
+#nearby ul { list-style: none; margin: 0; padding: 0; }
+#nearby li { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<canvas id="world" aria-label="Vista del mapa con el personaje y lo que tiene alrededor"></canvas>
+
+<div class="hud" id="who">
+  <div class="name" id="name">–</div>
+  <div class="sub" id="klass">–</div>
+  <div class="kv" style="margin-top:6px"><span>Vida</span><span id="hp">–</span></div>
+  <div class="bar"><div id="hpbar"></div></div>
+  <div class="kv"><span>SP</span><span id="sp">–</span></div>
+  <div class="bar"><div id="spbar" style="background: var(--sp)"></div></div>
+  <div class="kv"><span>Mapa</span><span id="where">–</span></div>
+  <div class="kv"><span>Haciendo</span><span id="ai">–</span></div>
+  <div class="kv"><span>Destino</span><span id="dest">–</span></div>
+</div>
+
+<div class="hud" id="nearby"><h3>Alrededor</h3><ul id="near"></ul></div>
+
+<div class="hud" id="tools">
+  <select id="bot" aria-label="Bot a seguir"></select>
+  <button id="follow" aria-pressed="true" title="La cámara sigue al bot (arrastra para mirar libre)">Seguir</button>
+  <button id="zin" title="Acercar">+</button><button id="zout" title="Alejar">−</button>
+</div>
+
+<div class="hud" id="mini"><canvas id="minimap" width="180" height="180" aria-label="Mapa completo"></canvas></div>
+
+<div class="hud" id="legend">
+  <span style="--c:#338ced">Bot</span><span style="--c:#dc3c3d">Monstruo</span>
+  <span style="--c:#f47230">Le ataca</span><span style="--c:#e4e4e4">Jugador</span>
+  <span style="--c:#0aac23">NPC</span><span style="--c:#b67ae8">Portal</span>
+</div>
+
+<div class="hud" id="notice"></div>
+
+<script>
+const CLASSES = {0: 'Novice', 1: 'Swordman', 2: 'Mage', 3: 'Archer', 4: 'Acolyte', 5: 'Merchant', 6: 'Thief'};
+const AI_ES = {attack: 'atacando', route: 'caminando', mapRoute: 'viajando', move: 'moviéndose', sitAuto: 'descansando',
+  sellAuto: 'vendiendo', buyAuto: 'comprando', storageAuto: 'almacén', items_take: 'recogiendo', take: 'recogiendo',
+  dead: 'muerto', teleport: 'teletransporte', NPC: 'hablando con NPC', equip: 'equipando'};
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let bot = params.get('bot') || '', frame = null, prevFrame = null, frameAt = 0, terrain = null, field = null;
+let scale = 9, cam = null, follow = true, lastOk = 0;
+const world = $('world'), g = world.getContext('2d');
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('r1-panel') : null;
+
+// ---- terrain: one pixel per cell, drawn scaled without smoothing ----
+function buildTerrain(f) {
+  const cells = Uint8Array.from(atob(f.cells), c => c.charCodeAt(0));
+  const cv = document.createElement('canvas'); cv.width = f.w; cv.height = f.h;
+  const cx = cv.getContext('2d'), img = cx.createImageData(f.w, f.h);
+  for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+    const t = cells[y * f.w + x], o = ((f.h - 1 - y) * f.w + x) * 4;  // row 0 is the south edge
+    const n = ((x * 7 + y * 13) % 5) - 2;  // faint texture so open ground does not look flat
+    let c;
+    if (t & 1) c = t & 4 ? [52, 96, 128] : [66 + n, 92 + n, 58 + n];   // walkable: shallow water or grass
+    else if (t & 4) c = [28, 58, 92];                                   // deep water
+    else if (t & 8) c = [74, 60, 46];                                   // cliff
+    else c = [22, 24, 22];                                              // wall / void
+    img.data.set([...c, 255], o);
+  }
+  cx.putImageData(img, 0, 0);
+  return {canvas: cv, w: f.w, h: f.h, cells};
+}
+
+async function loadField(map) {
+  if (field === map) return;
+  field = map; terrain = null;
+  try {
+    const r = await fetch(`/field?map=${encodeURIComponent(map)}`);
+    if (r.ok && field === map) terrain = buildTerrain(await r.json());
+  } catch (e) {}
+  drawMini();
+}
+
+// ---- positions: frames come every ~0.2 s; positions glide between them ----
+function lerpPos(id, list, prevList, k) {
+  const now = list.find(a => a.id === id), before = prevList && prevList.find(a => a.id === id);
+  if (!now) return null;
+  if (!before) return now.at;
+  return [before.at[0] + (now.at[0] - before.at[0]) * k, before.at[1] + (now.at[1] - before.at[1]) * k];
+}
+
+function charPos(k) {
+  if (!frame) return null;
+  const a = frame.char.at, b = prevFrame && prevFrame.map === frame.map ? prevFrame.char.at : a;
+  return [b[0] + (a[0] - b[0]) * k, b[1] + (a[1] - b[1]) * k];
+}
+
+function toScreen(p) {
+  const H = terrain ? terrain.h : 512, w = world.clientWidth, h = world.clientHeight;
+  return [w / 2 + (p[0] + .5 - cam[0]) * scale, h / 2 - (p[1] + .5 - cam[1]) * scale];
+}
+
+function label(text, x, y, color) {
+  g.font = '600 12px system-ui'; g.textAlign = 'center';
+  g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(text, x, y);
+  g.fillStyle = color; g.fillText(text, x, y);
+}
+
+function dot(x, y, r, fill) {
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+  g.fillStyle = fill; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(0,0,0,.65)'; g.stroke();
+}
+
+function draw() {
+  const w = world.clientWidth, h = world.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (world.width !== w * dpr || world.height !== h * dpr) { world.width = w * dpr; world.height = h * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#0b0d0c'; g.fillRect(0, 0, w, h);
+  const k = Math.min(1, (performance.now() - frameAt) / 220);
+  const me = charPos(k);
+  if (me && (follow || !cam)) cam = cam && follow ? [cam[0] + (me[0] - cam[0]) * .25, cam[1] + (me[1] - cam[1]) * .25] : me.slice();
+  if (!cam) { requestAnimationFrame(draw); return; }
+  if (terrain) {
+    g.imageSmoothingEnabled = false;
+    const [x0, y0] = toScreen([-.5, terrain.h - .5]);
+    g.drawImage(terrain.canvas, x0, y0, terrain.w * scale, terrain.h * scale);
+    if (scale >= 14) {  // cell grid when close
+      g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 1; g.beginPath();
+      const cx0 = Math.floor(cam[0] - w / 2 / scale), cx1 = Math.ceil(cam[0] + w / 2 / scale);
+      const cy0 = Math.floor(cam[1] - h / 2 / scale), cy1 = Math.ceil(cam[1] + h / 2 / scale);
+      for (let x = cx0; x <= cx1; x++) { const [sx] = toScreen([x - .5, 0]); g.moveTo(sx, 0); g.lineTo(sx, h); }
+      for (let y = cy0; y <= cy1; y++) { const [, sy] = toScreen([0, y - .5]); g.moveTo(0, sy); g.lineTo(w, sy); }
+      g.stroke();
+    }
+  }
+  if (frame) {
+    // planned route
+    const route = frame.route;
+    if (route && route.steps && route.steps.length && me) {
+      g.setLineDash([6, 6]); g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.55)'; g.beginPath();
+      const [sx, sy] = toScreen(me); g.moveTo(sx, sy);
+      for (const p of route.steps) { const [x, y] = toScreen(p); g.lineTo(x, y); }
+      g.stroke(); g.setLineDash([]);
+      const end = route.steps[route.steps.length - 1], [ex, ey] = toScreen(end);
+      g.strokeStyle = '#fbb315'; g.lineWidth = 2; g.beginPath(); g.moveTo(ex - 6, ey - 6); g.lineTo(ex + 6, ey + 6);
+      g.moveTo(ex + 6, ey - 6); g.lineTo(ex - 6, ey + 6); g.stroke();
+    }
+    const r = Math.max(4, Math.min(9, scale * .45));
+    for (const p of frame.portals) { const [x, y] = toScreen(p.at);
+      g.beginPath(); g.arc(x, y, r + 3, 0, Math.PI * 2); g.strokeStyle = '#b67ae8'; g.lineWidth = 3; g.stroke(); }
+    for (const n of frame.npcs) { const [x, y] = toScreen(n.at);
+      g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillStyle = '#0aac23'; g.fillRect(-r * .7, -r * .7, r * 1.4, r * 1.4);
+      g.restore(); if (scale >= 6) label(n.name.split('#')[0], x, y - r - 5, '#9fe0a8'); }
+    for (const p of frame.players) { const at = lerpPos(p.id, frame.players, prevFrame && prevFrame.players, k), [x, y] = toScreen(at);
+      dot(x, y, r, '#e4e4e4'); if (scale >= 5) label(p.name, x, y - r - 5, '#ffffff'); }
+    for (const m of frame.monsters) {
+      const at = lerpPos(m.id, frame.monsters, prevFrame && prevFrame.monsters, k), [x, y] = toScreen(at);
+      const targeted = m.id === frame.target;
+      if (targeted && me) { const [mx, my] = toScreen(me);
+        g.strokeStyle = 'rgba(244,114,48,.85)'; g.lineWidth = 2; g.beginPath(); g.moveTo(mx, my); g.lineTo(x, y); g.stroke(); }
+      dot(x, y, r, m.aggressive ? '#f47230' : '#dc3c3d');
+      if (targeted) { g.beginPath(); g.arc(x, y, r + 5, 0, Math.PI * 2); g.strokeStyle = '#fbb315'; g.lineWidth = 2; g.stroke(); }
+      if (scale >= 6 || targeted) label(m.name, x, y - r - 5, targeted ? '#fbb315' : '#ffb3b3');
+    }
+    if (me) {
+      const [x, y] = toScreen(me), c = frame.char;
+      g.beginPath(); g.arc(x, y, r + 9, 0, Math.PI * 2); g.fillStyle = 'rgba(51,140,237,.18)'; g.fill();
+      dot(x, y, r + 2, c.dead ? '#666' : '#338ced');
+      label(c.name + (c.sitting ? ' (sentado)' : ''), x, y - r - 9, '#cfe4ff');
+      const bw = 34, hp = c.hp_max ? c.hp / c.hp_max : 0, sp = c.sp_max ? c.sp / c.sp_max : 0;
+      g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(x - bw / 2 - 1, y + r + 6, bw + 2, 9);
+      g.fillStyle = hp >= .6 ? '#0aac23' : hp >= .3 ? '#fbb315' : '#dc3c3d'; g.fillRect(x - bw / 2, y + r + 7, bw * hp, 3);
+      g.fillStyle = '#338ced'; g.fillRect(x - bw / 2, y + r + 11, bw * sp, 3);
+    }
+  }
+  requestAnimationFrame(draw);
+}
+
+function drawMini() {
+  const m = $('minimap'), c = m.getContext('2d');
+  c.fillStyle = '#0b0d0c'; c.fillRect(0, 0, 180, 180);
+  if (!terrain) return;
+  const s = Math.min(180 / terrain.w, 180 / terrain.h), ox = (180 - terrain.w * s) / 2, oy = (180 - terrain.h * s) / 2;
+  c.imageSmoothingEnabled = false; c.drawImage(terrain.canvas, ox, oy, terrain.w * s, terrain.h * s);
+  if (frame) {
+    const P = p => [ox + (p[0] + .5) * s, oy + (terrain.h - p[1] - .5) * s];
+    for (const p of frame.portals) { const [x, y] = P(p.at); c.fillStyle = '#b67ae8'; c.fillRect(x - 2, y - 2, 4, 4); }
+    for (const mo of frame.monsters) { const [x, y] = P(mo.at); c.fillStyle = '#dc3c3d'; c.fillRect(x - 1, y - 1, 2, 2); }
+    if (frame.route && frame.route.steps.length) { const [x, y] = P(frame.route.steps[frame.route.steps.length - 1]);
+      c.fillStyle = '#fbb315'; c.fillRect(x - 2, y - 2, 4, 4); }
+    const [x, y] = P(frame.char.at); c.fillStyle = '#338ced'; c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill();
+    if (cam) {  // the area the main view shows
+      const vw = world.clientWidth / scale * s, vh = world.clientHeight / scale * s, [cx, cy] = P(cam);
+      c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 1; c.strokeRect(cx - vw / 2, cy - vh / 2, vw, vh);
+    }
+  }
+}
+
+function hud() {
+  const c = frame.char, hp = c.hp_max ? c.hp / c.hp_max : 0;
+  $('name').textContent = c.name || bot;
+  $('klass').textContent = `${CLASSES[c.job_id] || 'Clase ' + c.job_id} · nivel ${c.base} / ${c.job}`;
+  $('hp').textContent = `${c.hp} / ${c.hp_max}${c.dead ? ' · muerto' : ''}`;
+  $('hpbar').style.width = `${100 * hp}%`;
+  $('hpbar').style.background = hp >= .6 ? 'var(--good)' : hp >= .3 ? 'var(--warning)' : 'var(--critical)';
+  $('sp').textContent = `${c.sp} / ${c.sp_max}`;
+  $('spbar').style.width = `${c.sp_max ? 100 * c.sp / c.sp_max : 0}%`;
+  $('where').textContent = `${frame.map} (${Math.round(c.at[0])}, ${Math.round(c.at[1])})`;
+  $('ai').textContent = (frame.ai || []).slice(0, 2).map(a => AI_ES[a] || a).join(' › ') || 'nada';
+  const r = frame.route;
+  $('dest').textContent = r ? `${r.dest_map && r.dest_map !== frame.map ? r.dest_map + ' ' : ''}(${r.dest[0]}, ${r.dest[1]})` : '–';
+  const d = a => Math.hypot(a.at[0] - c.at[0], a.at[1] - c.at[1]);
+  const near = [...frame.monsters.map(m => ({...m, kind: m.id === frame.target ? '⚔ ' : ''})),
+    ...frame.players.map(p => ({...p, kind: 'jugador · '}))].sort((a, b) => d(a) - d(b)).slice(0, 12);
+  $('near').replaceChildren(...near.map(a => { const li = document.createElement('li');
+    const n = document.createElement('span'); n.textContent = a.kind + a.name;
+    const v = document.createElement('span'); v.textContent = `${Math.round(d(a))} celdas`; v.style.color = 'var(--muted)';
+    li.append(n, v); return li; }));
+  if (!near.length) $('near').replaceChildren(Object.assign(document.createElement('li'), {textContent: 'nadie a la vista'}));
+}
+
+function notice(text) { const n = $('notice'); n.style.display = text ? 'block' : 'none'; n.textContent = text || ''; }
+
+async function poll() {
+  try {
+    const f = await (await fetch(`/live?bot=${bot}`)).json();
+    if (f && f.char) {
+      if (!frame || f.t !== frame.t) {
+        prevFrame = frame && frame.map === f.map ? frame : null; frame = f; frameAt = performance.now();
+        if (f.map !== field) loadField(f.map);
+        hud();
+      }
+      notice(f.age_s > 5 ? `Última imagen hace ${Math.round(f.age_s)} s: el cliente no está enviando (¿detenido o cargando?).` : '');
+    } else {
+      notice('Esperando al bot… La vista necesita el cliente en marcha con el plugin r1_live ' +
+        '(se carga al iniciar el cliente con run_r1.py).');
+    }
+  } catch (e) { notice('Sin conexión con el panel.'); }
+  setTimeout(poll, document.hidden ? 2000 : 200);
+}
+
+setInterval(() => frame && drawMini(), 500);
+
+async function loadBots() {
+  const r = await (await fetch('/bots')).json();
+  if (!bot) bot = (r.bots.find(b => b.registered) || r.bots.find(b => b.bot === r.first) || r.bots[0]).bot;
+  $('bot').replaceChildren(...r.bots.map(b => { const o = document.createElement('option');
+    o.value = b.bot; o.textContent = `${b.name}${b.registered ? ' · en marcha' : ''}`; o.selected = b.bot === bot; return o; }));
+  document.title = `R1 · ${bot[0].toUpperCase() + bot.slice(1)} en el juego`;
+}
+
+function selectBot(b, broadcast) {
+  if (b === bot) return;
+  bot = b; frame = prevFrame = null; field = null; terrain = null; cam = null; follow = true;
+  $('follow').setAttribute('aria-pressed', 'true'); $('bot').value = b;
+  document.title = `R1 · ${b[0].toUpperCase() + b.slice(1)} en el juego`;
+  history.replaceState(null, '', `?bot=${b}`);
+  if (broadcast && channel) channel.postMessage({bot: b});
+}
+$('bot').addEventListener('change', e => selectBot(e.target.value, true));
+if (channel) channel.onmessage = e => e.data && e.data.bot && selectBot(e.data.bot, false);
+
+function setFollow(on) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
+$('follow').onclick = () => setFollow(!follow);
+const zoom = f => { scale = Math.max(2, Math.min(28, scale * f)); };
+$('zin').onclick = () => zoom(1.25); $('zout').onclick = () => zoom(.8);
+world.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, {passive: false});
+let drag = null;
+world.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; world.classList.add('drag'); world.setPointerCapture(e.pointerId); });
+world.addEventListener('pointermove', e => { if (!drag || !cam) return;
+  const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; if (Math.abs(dx) + Math.abs(dy) < 3) return;
+  setFollow(false); cam = [cam[0] - dx / scale, cam[1] + dy / scale]; drag = [e.clientX, e.clientY]; });
+world.addEventListener('pointerup', () => { drag = null; world.classList.remove('drag'); });
+$('minimap').addEventListener('click', e => { if (!terrain) return;
+  const s = Math.min(180 / terrain.w, 180 / terrain.h), ox = (180 - terrain.w * s) / 2, oy = (180 - terrain.h * s) / 2;
+  const rect = e.target.getBoundingClientRect(), x = (e.clientX - rect.left) * 180 / rect.width, y = (e.clientY - rect.top) * 180 / rect.height;
+  setFollow(false); cam = [(x - ox) / s - .5, terrain.h - (y - oy) / s - .5]; });
+window.addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') setFollow(true);
+  if (e.key === '+') zoom(1.25); if (e.key === '-') zoom(.8); });
+
+loadBots().then(() => { poll(); requestAnimationFrame(draw); });
+setInterval(loadBots, 15000);
+</script>
+</body>
+</html>

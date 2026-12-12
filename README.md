@@ -33,7 +33,7 @@ Desde `D:\Ragnarok Agents\m4-continuous`, un supervisor por personaje (`tarin`: 
 ```
 
 Otros subcomandos: `prepare`, `start`, `watch`, `stop`, `report`, `first-job`, `class-refit` (`--help` los describe).
-Panel de seguimiento en ventana propia (solo lectura):
+Panel de seguimiento en ventana propia (solo lectura; selector de bots, estadísticas y «Ver en el juego»):
 
 ```powershell
 & .\tools\r1-panel.cmd nilo

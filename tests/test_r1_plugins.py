@@ -37,6 +37,44 @@ class Compile(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr[-2000:])
 
 
+LIVE_ROUTE_CHECK = r"""
+BEGIN { package Plugins; sub register {} sub addHooks { 1 } sub delHooks {} $INC{'Plugins.pm'} = 1; }
+do $ENV{R1_LIVE} or die "load: $@ $!";
+package Task::Route; our @ISA = ('Task');
+package Task::MapRoute; our @ISA = ('Task');
+package main;
+my $route = bless {solution => [{x => 1, y => 2}, {x => 3, y => 4}], dest => {pos => {x => 5, y => 6}}}, 'Task::Route';
+my $map_route = bless {ST_subtask => $route}, 'Task::MapRoute';
+@Globals::ai_seq = ('mapRoute', 'attack');
+@Globals::ai_seq_args = ($map_route, {ID => ""});
+my $got = R1Live::route();
+die "queue changed
+" unless $Globals::ai_seq_args[0] == $map_route && $map_route->{ST_subtask} == $route;
+die "route
+" unless $got->{dest}[0] == 5 && @{$got->{steps}} == 2 && $got->{steps}[1][1] == 4;
+die "target
+" unless R1Live::target_id() eq '0102';
+print "ok\n";
+"""
+
+
+class Live(unittest.TestCase):
+    def test_route_walk_reads_without_touching_the_ai_queue(self):
+        # Regression: walking the loop alias into ST_subtask replaced OpenKore's queued route
+        # task, and OpenKore died at Actor.pm processTask ("getStatus" on unblessed reference).
+        exe = perl()
+        env = dict(os.environ, R1_OBSERVER_DIR=str(ROOT), R1_LIVE=str(ROOT/'bridge/r1/r1_live.pl'))
+        r = subprocess.run([exe, f'-I{OPENKORE/"src"}', f'-I{OPENKORE/"src/deps"}', f'-I{ROOT/"bridge/lib"}',
+                            '-e', LIVE_ROUTE_CHECK], capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, 'ok'), r.stderr[-2000:])
+
+    def test_live_frames_only_while_a_viewer_asks(self):
+        body = text('r1_live.pl')
+        self.assertIn("return unless in_game() && wanted();", body)
+        self.assertIn("rename(", body)
+        self.assertNotIn('events.jsonl', body.split('package R1Live;')[1].replace('writes nothing to events.jsonl', ''))
+
+
 class Events(unittest.TestCase):
     def test_events_are_utf8_json_lines(self):
         exe = perl()

@@ -19,7 +19,8 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
 - **Camino principal (R1/R2):** OpenKore `--ai=auto` con un perfil generado desde `config/r1-policy*.json`; un supervisor
   `scripts/run_r1.py` por personaje. Comandos en el [README](../README.md#camino-principal-r1). Diseño en [ARCHITECTURE](ARCHITECTURE.md).
 - **Modelos:** planner Groq `gpt-oss-120b` con respaldo Gemma 4 12B local; solo elige campo entre opciones validadas.
-- **Panel:** `tools/r1-panel.cmd [nilo|tarin]`, ventana propia que solo lee `events.jsonl`.
+- **Panel:** `tools/r1-panel.cmd [nilo|tarin]`, ventana propia que solo lee: selector de bots, estadísticas de la
+  sesión y botón «Ver en el juego» (mapa real con el bot, su ruta, monstruos, jugadores y NPC; plugin `r1_live`).
 - **Servicios:** rAthena y MariaDB arrancados el 2026-12-12 con `scripts/m1.py start` de la **raíz**
   (el `m1.py` de este checkout busca `vendor/` aquí; ver auditoría O1). Verificar antes de usar.
 - **Congelado** (se conserva, no se relanza): ciclo P2/P5 (`runtime/p5/FROZEN.json`), viaje propio (`M1Travel`, `agent/walk.py`),
@@ -31,12 +32,14 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
 - **E1–E3:** compra y equipo desde tiendas NPC; A/B Knife → Blade: +22 % kills y +35 % EXP por hora de caza. [Evidencia](evidence/E1-E3-gear.md).
 - **Auditoría 2026-12:** lotes A (corrección), B (puente Perl) y C (rendimiento) aplicados. [Informe](research/AUDIT-2026-12.md).
 - **Prueba en vivo tras A+B (Nilo, 6 min):** viaje a `moc_fild01`, 5 kills, 0 muertes, 0 eventos inesperados; cliente 100 MiB, 7 % de un núcleo.
-- **Suite:** 353 OK en 16 s (`python -m unittest discover -s tests`); `RA_SLOW=1` añade la regeneración de zonas a pie.
+- **Suite:** 359 OK en ~20 s (`python -m unittest discover -s tests`); `RA_SLOW=1` añade la regeneración de zonas a pie.
 
 ## Riesgos abiertos
 
 - No demostrado en vivo: tanda ≥ 4 h (aparcada por el usuario), una muerte nueva con reaparición, `r1_flee` sin Fly Wing,
-  y desde el lote B las rutas de recarga y de equipo (`equip_requested`).
+  y desde el lote B la ruta de equipo (`equip_requested`). La recarga sí se vio en vivo (2026-12-12, `reloaded ok`).
+- Vista «en el juego» probada en vivo con Nilo (4 min, `time_budget`, 0 muertes, cliente ~10 % de un núcleo y 100 MiB).
+  Un primer intento tumbó el cliente por un fallo del propio `r1_live` (corregido, con test de regresión).
 - Cuota de Groq: ~1 k tokens por decisión de campo; con 5 agentes se pasa del límite diario (auditoría, sección 6).
 - Tests de tiempo intermitentes en P3/P5 (reloj de 15,6 ms en Windows); el código R1 no depende de ellos.
 - Límites compartidos: GPU ≤ 14 336 MiB (ComfyUI usa la misma), RAM libre ≥ 0,5 GiB por decisión del usuario.

@@ -8,8 +8,8 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - Camino vigente R1/R2: OpenKore `--ai=auto`, política declarativa, supervisor run_r1.py por personaje
   (tarin: runtime/r1, 8772; nilo: runtime/r1-nilo, 8773). Clientes detenidos.
 - Tarin y Nilo son Swordman. Nilo: Base 15, Blade/Guard/Suit/Sandals, último mapa moc_fild01.
-- Lotes A (corrección), B (puente Perl) y C (rendimiento) aplicados; suite 353 OK.
-- Panel de seguimiento: tools/r1-panel.cmd [nilo|tarin] (Edge --app, solo lee events.jsonl).
+- Lotes A–C y E aplicados; suite 359 OK.
+- Panel: tools/r1-panel.cmd (Edge --app): selector de bots, estadísticas de sesión, vista «en el juego» (r1_live).
 ## Decisiones vigentes
 - Tanda ≥ 4 h aparcada por el usuario; no bloquear R3 con más grind individual.
 - Sin premios, spawns ni GM para los bots; identidades, memorias y observaciones aisladas.
