@@ -51,12 +51,12 @@ class World:
         self.clock, self.alive, self.reload_lock = Clock(), True, None
         self.script = {}  # tick number -> events to append
         self.ticks, self.prepared, self.stopped, self.started = 0, [], 0, []
-        self.resources = lambda pid: {'ram_available': 8 * 2**30, 'gpu_used_mib': 1000, 'client_ws': 2**20, 'cpu_s': None}
+        self.resources = lambda pid, **kw: {'ram_available': 8 * 2**30, 'gpu_used_mib': 1000, 'client_ws': 2**20, 'cpu_s': None}
         self.prepare_error = None
         self.gear = None
         self.clock.tick = self.on_tick
         for target, value in {'time': self.clock, 'bind': lambda rt: None, 'alive': lambda pid: self.alive,
-                              'resources': lambda pid: self.resources(pid), 'stop': self.stop,
+                              'resources': lambda pid, **kw: self.resources(pid, **kw), 'stop': self.stop,
                               'prepare': self.prepare, 'progress_report': lambda *a, **k: {},
                               'gear_buy': lambda *a: self.gear, 'FieldChoice': self.choice}.items():
             patcher = mock.patch.object(run_r1, target, value)
@@ -190,7 +190,7 @@ class Watch(unittest.TestCase):
     def test_failure_inside_the_loop_still_stops_and_summarizes(self):
         w = World(self)
 
-        def broken(pid):
+        def broken(pid, **kw):
             raise RuntimeError('nvidia-smi exploded')
         w.resources = broken
         out = w.watch(60)
@@ -200,7 +200,7 @@ class Watch(unittest.TestCase):
 
     def test_unknown_gpu_reading_is_not_fatal(self):
         w = World(self)
-        w.resources = lambda pid: {'ram_available': 8 * 2**30, 'gpu_used_mib': None, 'client_ws': 1, 'cpu_s': None}
+        w.resources = lambda pid, **kw: {'ram_available': 8 * 2**30, 'gpu_used_mib': None, 'client_ws': 1, 'cpu_s': None}
         out = w.watch(30)
         self.assertEqual((out['stop_reason'], out['resources']['gpu_used_mib']), ('time_budget', None))
 
@@ -220,6 +220,60 @@ class Watch(unittest.TestCase):
         with mock.patch.object(run_r1, 'field_history', lambda ev: seen.append(ev) or real(ev)):
             w.watch(20)
         self.assertTrue(any(e['t'] == 600 for e in seen[0]))
+
+
+class Reading(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = Path(self.dir.name)/'events.jsonl'
+
+    def append(self, text):
+        with self.path.open('a', encoding='utf-8') as f:
+            f.write(text)
+
+    def test_tail_reads_only_new_complete_lines_since_the_start(self):
+        self.append(json.dumps({'t': 5, 'type': 'old'}) + '\n' + json.dumps({'t': 20, 'type': 'a'}) + '\n{"t": 21, "ty')
+        tail = run_r1.EventTail(self.path, since=10)
+        self.assertEqual([e['type'] for e in tail.poll()], ['a'])
+        self.append('pe": "b"}\n')
+        self.assertEqual([e['type'] for e in tail.poll()], ['a', 'b'])
+        self.assertEqual(tail.poll(), run_r1.read_events(self.path, 10))
+
+    def test_tail_follows_a_file_moved_aside(self):
+        self.append(json.dumps({'t': 20, 'type': 'a'}) * 1 + '\n')
+        tail = run_r1.EventTail(self.path, since=10)
+        tail.poll()
+        run_r1.rotate_events(self.path, limit=1)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(len(list(Path(self.dir.name).glob('events-*.jsonl'))), 1)
+        self.append(json.dumps({'t': 30, 'type': 'b'}) + '\n')
+        self.assertEqual([e['type'] for e in tail.poll()], ['a', 'b'])
+
+    def test_small_file_is_not_rotated(self):
+        self.append(json.dumps({'t': 1, 'type': 'a'}) + '\n')
+        run_r1.rotate_events(self.path)
+        self.assertTrue(self.path.exists())
+
+
+class GpuCadence(unittest.TestCase):
+    def test_gpu_is_read_once_a_minute_and_the_reading_is_kept(self):
+        w = World(self)
+        asked = []
+
+        def res(pid, gpu=True):
+            asked.append(gpu)
+            return {'ram_available': 8 * 2**30, 'gpu_used_mib': 1000 if gpu else None, 'client_ws': 1, 'cpu_s': None}
+        w.resources = res
+        out = w.watch(180)
+        self.assertEqual(sum(asked), 3)  # t=10, 70, 130 of 18 ticks
+        self.assertEqual(out['resources']['gpu_used_mib'], [1000, 1000])
+
+    def test_gpu_guard_acts_on_the_kept_reading(self):
+        w = World(self)
+        w.resources = lambda pid, gpu=True: {'ram_available': 8 * 2**30, 'gpu_used_mib': run_r1.GPU_MAX if gpu else None,
+                                             'client_ws': 1, 'cpu_s': None}
+        self.assertEqual(w.watch(60)['stop_reason'], 'gpu_guard')
 
 
 class Facts(unittest.TestCase):

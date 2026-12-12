@@ -69,6 +69,8 @@ FLY_WING = '601'
 JOB_CHANGER = ('prontera', 153, 190)  # config/npc/first-job-changer.txt; the first-job step talks from here
 APPROACH_S, APPROACH_NEAR = 900, 3
 GEAR_REFIT_S = 120  # at most one gear-only refit per this many seconds
+GPU_EVERY_S = 60  # nvidia-smi costs ~70 ms: the GPU guard reads it once a minute
+ROTATE_BYTES = 16 * 2**20  # start: a larger events.jsonl is moved aside first
 
 
 def use(who):
@@ -286,11 +288,13 @@ def last_gear_buy(path):
     return (json.loads(lines[-1]).get('buy') or {}).get('id') if lines else None
 
 
-def progress_report(runtime, since=0, lock=None):
-    """E3 progression metrics over this character's observer events (agent/progress.py)."""
+def progress_report(runtime, since=0, lock=None, events=None):
+    """E3 progression metrics over this character's observer events (agent/progress.py).
+    events: already read (since `since`), to avoid reading the file again."""
     from agent import progress
     loot = json.loads((ROOT/'config/p5-loot.json').read_text(encoding='utf-8'))['items']
-    events = read_events(paths(runtime)['events'], since)
+    if events is None:
+        events = read_events(paths(runtime)['events'], since)
     hunt = None if lock is None else {lock} | {e['lockMap'] for e in events if e['type'] == 'reloaded' and e.get('ok')
                                                 and e.get('lockMap') and e['lockMap'] not in build_r1_profile.SUPPLY_MAPS}
     out = progress.report(events, build_r1_profile.build_policy.load_equipment(), loot, hunt)
@@ -318,15 +322,17 @@ def facts_of(sample):
             'zeny': sample.get('zeny', 0), 'inventory': sample.get('inventory', {})}
 
 
-def resources(pid=None):
-    sample = ram_sample({pid} if pid else set())
-    try:
-        raw = subprocess.check_output(['nvidia-smi', '--query-gpu=memory.used', '--format=csv,noheader,nounits'],
-                                      text=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
-        gpu = int(raw.strip().splitlines()[0])
-    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
-        gpu = None  # unknown this sample: the GPU guard needs a reading to act
-    return {'ram_available': sample['ram_available'], 'gpu_used_mib': gpu,
+def resources(pid=None, gpu=True):
+    """RAM, client working set and CPU time; the GPU only when asked (gpu_used_mib None otherwise)."""
+    sample, used = ram_sample({pid} if pid else set()), None
+    if gpu:
+        try:
+            raw = subprocess.check_output(['nvidia-smi', '--query-gpu=memory.used', '--format=csv,noheader,nounits'],
+                                          text=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+            used = int(raw.strip().splitlines()[0])
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            used = None  # unknown this sample: the GPU guard needs a reading to act
+    return {'ram_available': sample['ram_available'], 'gpu_used_mib': used,
             'client_ws': sample['m1']['ws'] if pid else None, 'cpu_s': cpu_seconds(pid) if pid else None}
 
 
@@ -379,6 +385,7 @@ def start(runtime):
     registry = m1.RUN/'processes.json'
     if registry.exists():
         raise RuntimeError('R1 registry exists; stop it first')
+    rotate_events(p['events'])
     args = [m1.PERL/'perl/bin/perl.exe', f'-I{ROOT/"bridge/lib"}', 'openkore.pl',
             f'--control={p["profile"]};{m1.OK/"control"}', f'--tables={p["profile"]};{m1.OK/"tables"}',
             f'--logs={p["profile"]/"logs"}', f'--plugins={ROOT/"bridge/r1"};{m1.OK/"plugins"}',
@@ -477,6 +484,43 @@ def first_job(runtime, job):
 def stop(runtime):
     bind(runtime)
     m1.stop(CLIENT)
+
+
+def rotate_events(path, limit=ROTATE_BYTES):
+    """Move a large events.jsonl aside (events-<time>.jsonl) before a client starts,
+    so per-run reads stay small. report/progress then cover the new file only."""
+    if path.exists() and path.stat().st_size > limit:
+        path.rename(path.with_name(f'events-{int(time.time())}.jsonl'))
+
+
+class EventTail:
+    """Observer events since `since`, read incrementally: each poll parses only the
+    complete lines appended after the previous one (the first poll reads the file once)."""
+    def __init__(self, path, since=0):
+        self.path, self.since, self.offset, self.events, self.file = path, since, 0, [], None
+
+    def poll(self):
+        if not self.path.exists():
+            return self.events
+        st = self.path.stat()
+        size = st.st_size
+        if (st.st_dev, st.st_ino) != self.file or size < self.offset:  # a new file (moved aside meanwhile)
+            self.file, self.offset = (st.st_dev, st.st_ino), 0
+        if size > self.offset:
+            with self.path.open('rb') as f:
+                f.seek(self.offset)
+                data = f.read(size - self.offset)
+            end = data.rfind(b'\n')
+            if end >= 0:
+                for line in data[:end + 1].decode('utf-8', errors='replace').splitlines():
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue
+                    if e.get('t', 0) >= self.since:
+                        self.events.append(e)
+                self.offset += end + 1
+        return self.events
 
 
 def read_events(path, since=0):
@@ -606,6 +650,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     gear_tables = {k: v for k, v in build_r1_profile.load_tables().items()
                    if k in ('equipment', 'builds', 'size_fix', 'monsters', 'fields')}
     gear_loaded, gear_refit_t = last_gear_buy(p['gear']), 0
+    tail, gpu_last, gpu_t = EventTail(p['events'], started), None, -GPU_EVERY_S
 
     def request_reload(name, trigger, result, **extra):
         """The single sync point: the profile is written; ask r1_reload to apply it and
@@ -620,12 +665,15 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
             time.sleep(10)
             if not alive(pid):
                 reason = 'client_exited'; break
-            sample = resources(pid); sample['t'] = time.time(); res.append(sample)
+            sample = resources(pid, gpu=time.time() - gpu_t >= GPU_EVERY_S)
+            if sample['gpu_used_mib'] is not None:
+                gpu_last, gpu_t = sample['gpu_used_mib'], time.time()
+            sample.update(gpu_used_mib=gpu_last, t=time.time()); res.append(sample)
             if sample['ram_available'] < ram_min:
                 reason = 'ram_guard'; break
             if sample['gpu_used_mib'] is not None and sample['gpu_used_mib'] >= GPU_MAX:
                 reason = 'gpu_guard'; break
-            events = read_events(p['events'], started)
+            events = tail.poll()
             deaths = [e for e in events if e['type'] == 'died' and e['t'] > time.time() - DEATH_WINDOW_S]
             if len(deaths) >= DEATHS_MAX:
                 reason = 'death_loop'; break
@@ -666,7 +714,9 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     died_since_choice, choice_facts = False, facts
                     cut = time.time()
                     try:
-                        choice.start(policy, why, field_history(read_events(p['events'], since_decision)), cut)
+                        recent = ([e for e in events if e['t'] >= since_decision] if since_decision >= started
+                                  else read_events(p['events'], since_decision))
+                        choice.start(policy, why, field_history(recent), cut)
                         since_decision = cut
                     except ValueError as e:  # no validated option: keep the loaded profile
                         refit_log.append({'t': time.time(), 'facts': facts, 'error': str(e)})
@@ -732,13 +782,14 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 forget_exited(runtime)
         except Exception as e:  # noqa: BLE001 - the summary must still be written
             refit_log.append({'t': time.time(), 'stop_error': f'{type(e).__name__}: {e}'})
-    out = summarize(read_events(p['events'], started), lock, started)
+    events = tail.poll()
+    out = summarize(events, lock, started)
     out['field_decisions'] = [d for d in (json.loads(l) for l in p['decisions'].read_text(encoding='utf-8').splitlines())
                               if d['t'] >= started] if p['decisions'].exists() else []
     cpu = [r for r in res if r['cpu_s'] is not None]
     gpu = [r['gpu_used_mib'] for r in res if r['gpu_used_mib'] is not None]
     out['refit_requests'] = refit_log
-    out['progress'] = progress_report(runtime, started, lock)
+    out['progress'] = progress_report(runtime, started, lock, events)
     out.update({'ram_min_gib': round(ram_min / 2**30, 2), 'stop_reason': reason, 'started': started, 'ended': time.time(), 'pid': pid,
                 'resources': {'samples': len(res),
                               'cpu_pct_one_core': round(100 * (cpu[-1]['cpu_s'] - cpu[0]['cpu_s']) / (cpu[-1]['t'] - cpu[0]['t']), 2) if len(cpu) > 1 else None,

@@ -8,7 +8,8 @@
 - **Lote B hecho:** plugins con `R1Log.pm` (UTF-8), observer/reload en `mainLoop_post` (muestras también en `--ai=manual`), recarga por `rename`, `r1_equip` con reintentos acotados, `first_job` sin la recuperación congelada del puente. Suite: 344 OK.
 - **En vivo (Nilo, 6 min, tras A+B):** el planificador eligió `moc_fild01`; viajó y cazó (5 kills), 0 muertes, 0 inesperados, `time_budget`; 73 muestras desde `mainLoop_post`; registro limpio al parar. Cliente: 100 MiB, 7 % de un núcleo. No hubo recargas ni equipos nuevos: esas rutas siguen sin verse en vivo.
 - **Panel:** `tools/r1-panel.cmd [nilo|tarin]` abre una ventana propia (Edge en modo app) con estado, métricas, equipo, recorrido y eventos; solo lee `events.jsonl` (sin GPU). Se apaga solo al cerrar la ventana. Suite: 347 OK.
-- **Siguiente:** lote C (rendimiento).
+- **Lote C hecho:** lectura incremental de eventos (30 → 0,1 ms por tick), caché de tablas vendor (39 → 6 ms), `progress.report` lineal (153 → 6 ms), GPU cada 60 s, rotación de `events.jsonl` > 16 MB al arrancar, suite rápida en 16 s (`RA_SLOW=1` para la regeneración lenta). Suite: 353 OK.
+- **Siguiente:** lotes E (docs) y F (diseño R3); D y G requieren OK del usuario.
 
 ## E1–E2: equipo de tiendas NPC (2026-11-16, Claude)
 

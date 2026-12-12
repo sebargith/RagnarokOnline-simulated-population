@@ -68,3 +68,36 @@ class Progress(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Linear(unittest.TestCase):
+    """The bisection placement gives what the direct scan gave (kills on sample times,
+    before the first sample, after the last one, several between two samples)."""
+    def test_same_result_as_the_direct_scan(self):
+        import random
+        rng = random.Random(7)
+        events, t = [], 0.0
+        for i in range(120):
+            t += rng.choice((5, 5, 5, 40))
+            gear = KNIFE_SET if i < 60 else BLADE_SET
+            events.append(sample(t, gear, map=rng.choice(('prt_fild00', 'prt_fild08')), exp=i, sitting=int(i % 17 == 0)))
+            for _ in range(rng.randint(0, 3)):
+                events.append(kill(t + rng.choice((0, 1.5, 4.9)), 4.0, 4, name_id=rng.choice((1002, 1063))))
+        events.append(kill(-1, 4.0, 4))
+        events.append(kill(t + 50, 4.0, 4))
+        events.sort(key=lambda e: e['t'])
+        got = progress.report(events, EQUIPMENT, LOOT, {'prt_fild00', 'prt_fild08'})
+        samples = [e for e in events if e['type'] == 'sample']
+        kills = [e for e in events if e['type'] == 'kill']
+        by_field = {}
+        for a, b in zip(samples, samples[1:]):
+            if a['dead'] or a['sitting']:
+                continue
+            by_field[a['map']] = by_field.get(a['map'], 0) + sum(1 for k in kills if a['t'] < k['t'] <= b['t'])
+        self.assertEqual({m: f['kills'] for m, f in got['by_field'].items()}, by_field)
+        worn = {}
+        for k in kills:
+            before = [s for s in samples if s['t'] <= k['t']]
+            key = (k['name_id'], tuple(sorted((before[-1] if before else samples[0])['equipped'])))
+            worn[key] = worn.get(key, 0) + 1
+        self.assertEqual({(r['name_id'], tuple(r['equipped'])): r['kills'] for r in got['by_monster']}, worn)

@@ -8,6 +8,7 @@ the report, never custom code. Credentials are not handled here (run_r1.py adds
 them when it writes the live profile).
 """
 import argparse
+import functools
 from collections import deque
 import json
 from pathlib import Path
@@ -37,6 +38,7 @@ DANGER_LEVELS = 3
 SUPPLY_TOWN, MAX_HOPS, OPTIONS_MAX = 'prontera', 3, 5
 
 
+@functools.lru_cache(maxsize=None)  # pinned vendor scripts: parsed once per process
 def load_summoners(path=None):
     """Monsters with NPC_SUMMONSLAVE in the pinned pre-Renewal mob_skill_db: master id -> minion ids."""
     out = {}
@@ -48,6 +50,7 @@ def load_summoners(path=None):
     return out
 
 
+@functools.lru_cache(maxsize=None)  # pinned vendor scripts: parsed once per process
 def load_shops(paths=None):
     """NPC shop name -> 'map x y' from the pinned rAthena shop scripts."""
     out = {}
@@ -59,6 +62,7 @@ def load_shops(paths=None):
     return out
 
 
+@functools.lru_cache(maxsize=None)  # pinned vendor scripts: parsed once per process
 def load_warps(confs=None):
     """Map-to-map links of the warp scripts the pinned pre-Renewal server loads
     (npc/scripts_warps.conf and npc/pre-re/scripts_warps.conf). OpenKore's portals

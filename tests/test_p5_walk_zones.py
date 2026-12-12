@@ -6,6 +6,7 @@ only knew that the castle's exit portal (102,181) exists, not that it cannot be 
 to from where the entrance lands.
 """
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -177,6 +178,7 @@ class WalkZoneTests(unittest.TestCase):
             snap = {'map': 'prt_castle', 'position': {'x': 199, 'y': 0}}
             self.assertEqual(c.go(snap, 'prontera', {'x': 104, 'y': 51})['timeout_s'], 150)  # Bridge rejects it.
 
+    @unittest.skipUnless(os.environ.get('RA_SLOW'), 'slow (~15 s, vendor Perl): set RA_SLOW=1')
     def test_regeneration_is_identical(self):
         from scripts import build_walk_zones
         self.assertEqual(json.loads(json.dumps(build_walk_zones.build())),

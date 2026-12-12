@@ -10,6 +10,7 @@ reports what the character's gear buys it in the field:
 The comparison is empirical (same monster, before/after a gear change), not a
 damage formula.
 """
+from bisect import bisect_left, bisect_right
 from statistics import median
 
 HUNT_GAP_S = 15  # a longer gap between samples is not counted as hunting
@@ -80,10 +81,15 @@ def report(events, equipment, loot, hunt_maps=None):
     out['power'] = {'start': timeline[0], 'end': timeline[-1], 'changes': timeline[1:]}
     out['wealth'] = {'start': wealth(samples[0], equipment, loot), 'end': wealth(samples[-1], equipment, loot)}
     # Combat per monster and per gear set worn at the kill (the latest sample before it).
-    groups = {}
+    # Linear in events: samples are in time order, each kill is placed by bisection.
+    times = [s['t'] for s in samples]
+    groups, kills_after = {}, {}
     for k in kills:
-        before = [s for s in samples if s['t'] <= k['t']]
-        worn = tuple(sorted((before[-1] if before else samples[0]).get('equipped') or []))
+        i = bisect_right(times, k['t']) - 1
+        worn = tuple(sorted(samples[max(i, 0)].get('equipped') or []))
+        j = bisect_left(times, k['t'])  # the sample pair (j-1, j] this kill falls in
+        if 0 < j < len(samples):
+            kills_after[j - 1] = kills_after.get(j - 1, 0) + 1
         key = (k.get('name_id', 0), worn)
         groups.setdefault(key, {'name': k.get('name', ''), 'kills': []})['kills'].append(k)
     out['by_monster'] = sorted(
@@ -92,7 +98,7 @@ def report(events, equipment, loot, hunt_maps=None):
         key=lambda r: (-r['kills'], r['name_id'], r['atk_def']))
     # Per field: hunting time on that map, kills and base EXP there.
     fields = {}
-    for a, b in zip(samples, samples[1:]):
+    for n, (a, b) in enumerate(zip(samples, samples[1:])):
         if hunt_maps is not None and a['map'] not in hunt_maps:
             continue
         if a['dead'] or a['sitting'] or set(a.get('ai', [])) & {'sellAuto', 'buyAuto', 'storageAuto'}:
@@ -102,7 +108,7 @@ def report(events, equipment, loot, hunt_maps=None):
         la, lb = a.get('level') or {}, b.get('level') or {}
         if la.get('base') == lb.get('base') and 'exp' in la and 'exp' in lb:
             f['base_exp'] += max(0, lb['exp'] - la['exp'])
-        f['kills'] += sum(1 for k in kills if a['t'] < k['t'] <= b['t'])
+        f['kills'] += kills_after.get(n, 0)
     out['by_field'] = {m: {**f, 'hunt_s': round(f['hunt_s']),
                            'kills_per_hunt_h': round(f['kills'] * 3600 / f['hunt_s'], 1) if f['hunt_s'] else None,
                            'base_exp_per_hunt_h': round(f['base_exp'] * 3600 / f['hunt_s']) if f['hunt_s'] else None}
