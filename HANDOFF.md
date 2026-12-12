@@ -28,7 +28,7 @@ Comunidad creíble pre-Renewal; siguiente propuesto R3 con economía E5.
 - No demostrados: >=4h continuas, nueva muerte/reaparición, r1_flee sin alas/mapa peligroso.
 - Proceso/servicios/recursos actuales por verificar antes de ejecución; no asumir estado de noviembre16.
 ## Auditoría 2026-12-12
-docs/research/AUDIT-2026-12.md: 12 fallos de ruta principal (C1-C4 verificados: muerte antes de Job 10 aborta watch, --job no-Swordman rompe tras el cambio irreversible, plugins r1 inactivos en --ai=manual, carrera en reload.request), relectura completa de events.jsonl por tick, legado aún importado por run_r1. Plan en lotes A-G; antes de una campaña larga, aplicar A-C. Lote A hecho (2026-12-12, suite 336 OK, tests/test_r1_watch.py); lote B hecho (suite 344 OK, sin probar en vivo); siguiente: prueba corta en vivo con Nilo o lote C (rendimiento).
+docs/research/AUDIT-2026-12.md: 12 fallos de ruta principal (C1-C4 verificados: muerte antes de Job 10 aborta watch, --job no-Swordman rompe tras el cambio irreversible, plugins r1 inactivos en --ai=manual, carrera en reload.request), relectura completa de events.jsonl por tick, legado aún importado por run_r1. Plan en lotes A-G; antes de una campaña larga, aplicar A-C. Lote A hecho (2026-12-12, suite 336 OK, tests/test_r1_watch.py); lote B hecho y prueba en vivo de 6 min con Nilo limpia; panel en `tools/r1-panel.cmd`. Suite 347 OK. Siguiente: lote C (rendimiento).
 ## Próxima acción
 Proponer R3 inicial: Tarin+Nilo en un campo, chat/grupo y una necesidad comunicada,
 con prueba breve y sin acceso al estado privado del otro. Esperar aprobación antes de crear chat.

@@ -6,7 +6,9 @@
 - [Auditoría](research/AUDIT-2026-12.md): hallazgos priorizados en lotes A–G.
 - **Lote A hecho:** `watch` ya no se cae por una muerte antes de Job 10, un error interno o una lectura GPU fallida (siempre escribe resumen); `--job` solo ofrece clases con perfil; `--policy` llega a todos los refits; el refit de equipo no se repite; no se vende equipo propio de la clase; una recarga que dejó otro `lockMap` se detecta (`reload_not_applied`); escrituras de estado atómicas; errores de admisión del planificador pasan al fallback; identidad del planificador por agente. Suite: 336 OK.
 - **Lote B hecho:** plugins con `R1Log.pm` (UTF-8), observer/reload en `mainLoop_post` (muestras también en `--ai=manual`), recarga por `rename`, `r1_equip` con reintentos acotados, `first_job` sin la recuperación congelada del puente. Suite: 344 OK.
-- **Sin probar en vivo.** Siguiente: prueba corta con Nilo o lote C (rendimiento).
+- **En vivo (Nilo, 6 min, tras A+B):** el planificador eligió `moc_fild01`; viajó y cazó (5 kills), 0 muertes, 0 inesperados, `time_budget`; 73 muestras desde `mainLoop_post`; registro limpio al parar. Cliente: 100 MiB, 7 % de un núcleo. No hubo recargas ni equipos nuevos: esas rutas siguen sin verse en vivo.
+- **Panel:** `tools/r1-panel.cmd [nilo|tarin]` abre una ventana propia (Edge en modo app) con estado, métricas, equipo, recorrido y eventos; solo lee `events.jsonl` (sin GPU). Se apaga solo al cerrar la ventana. Suite: 347 OK.
+- **Siguiente:** lote C (rendimiento).
 
 ## E1–E2: equipo de tiendas NPC (2026-11-16, Claude)
 
