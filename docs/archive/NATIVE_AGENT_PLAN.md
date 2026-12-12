@@ -2,15 +2,15 @@
 
 Decisión del usuario: 2026-10-31. Este documento cambia la prioridad del proyecto;
 describe trabajo pendiente, no capacidades ya implementadas. La investigación
-que sustenta la elección está en [opciones de ejecución](research/BOT_EXECUTION_OPTIONS.md).
+que sustenta la elección está en [opciones de ejecución](../research/BOT_EXECUTION_OPTIONS.md).
 
 Actualización 2026-10-31 (usuario): el 9B no basta para decidir e informar. La
 dirección vigente es [P5](#p5--progresión-autónoma-desde-nivel-1): dos funciones
 de modelo (planificador inteligente y conversador local) y progreso autónomo de un
 novato nuevo hasta primera clase. El texto de P1–P4 se conserva como historial.
 
-Actualización 2026-11-03 (usuario, R1/R2 de la [revisión](research/PROJECT_REVIEW-2026-11.md)):
-- **Ejecutor:** OpenKore `auto` con la política declarativa (`config/r1-policy*.json`) es el ejecutor del camino principal ([arquitectura](ARCHITECTURE.md#camino-principal--r2-2026-11-03)).
+Actualización 2026-11-03 (usuario, R1/R2 de la [revisión](../research/PROJECT_REVIEW-2026-11.md)):
+- **Ejecutor:** OpenKore `auto` con la política declarativa (`config/r1-policy*.json`) es el ejecutor del camino principal ([arquitectura](ARCHITECTURE-2026-11.md#camino-principal--r2-2026-11-03)).
 - **El puente** queda para lo irreversible.
 - **Ciclo propio:** el de P2/P5 está congelado.
 - **Pasos de P5:**
@@ -146,9 +146,9 @@ P1, P2a portales/diálogo y P2b tiendas están implementados. P2c ya permite usa
 Apple durante descanso seguro con confirmación y protección persistente contra
 replay. P2d integra ese ciclo: checkpoint y reanudación probados en vivo;
 circuito completo con tiendas probado con estados reproducibles. Consultar el
-[estado](CURRENT_STATE.md) y [relevo](../HANDOFF.md) para evidencia y límites.
+[estado](../CURRENT_STATE.md) y [relevo](../../HANDOFF.md) para evidencia y límites.
 El piloto completó caza, venta, compra y regreso en vivo; la meta queda 6/8.
-Ver [evidencia](evidence/P2e-live-supply.md). El siguiente paso es integrar
+Ver [evidencia](../evidence/P2e-live-supply.md). El siguiente paso es integrar
 objetivos acotados del 9B (P3), sin repetir la comparación de modelos.
 
 ## P5 — Progresión autónoma desde nivel 1

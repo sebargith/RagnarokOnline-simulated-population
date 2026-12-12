@@ -1,7 +1,7 @@
 # P2a — viaje por portales caminables y diálogo NPC acotado
 
 Fecha: 2026-10-31, Claude. Rama `codex/single-agent-plan` (`069626e`, `f4363f3`).
-Alcance: primera entrega P2 del [plan](../NATIVE_AGENT_PLAN.md), con el contrato
+Alcance: primera entrega P2 del [plan](../archive/NATIVE_AGENT_PLAN.md), con el contrato
 aprobado por el usuario. No incluye Kafra ni transporte de pago, compra/venta,
 respuestas de texto/número a NPC ni el ciclo de progreso completo de P2.
 

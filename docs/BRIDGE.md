@@ -1,6 +1,6 @@
 # M1 bridge and local operation
 
-The [approved native-execution plan](NATIVE_AGENT_PLAN.md) now has P1 tasks,
+The [approved native-execution plan](archive/NATIVE_AGENT_PLAN.md) now has P1 tasks,
 P2 portal/NPC capabilities and local Apple recovery. The native profile uses
 typed tasks, progress, cancellation and observed results. The historical M1/M4
 contract below remains for those profiles; see the P1/P2 evidence for native scope.

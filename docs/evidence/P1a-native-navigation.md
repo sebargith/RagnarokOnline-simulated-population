@@ -1,7 +1,7 @@
 # P1a — navegación nativa de un personaje normal
 
 Fecha: 2026-10-31, Claude. Rama `codex/single-agent-plan`. Alcance: primera
-entrega P1 del [plan](../NATIVE_AGENT_PLAN.md). No incluye combate, loot,
+entrega P1 del [plan](../archive/NATIVE_AGENT_PLAN.md). No incluye combate, loot,
 recuperación ni rutas entre mapas.
 
 ## Qué se implementó

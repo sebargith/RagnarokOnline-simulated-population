@@ -1,7 +1,7 @@
 # P1b — combate, recogida y recuperación nativos
 
 Fecha: 2026-10-31, Claude. Rama `codex/single-agent-plan`. Completa P1 del
-[plan](../NATIVE_AGENT_PLAN.md) sobre el perfil de [P1a](P1a-native-navigation.md).
+[plan](../archive/NATIVE_AGENT_PLAN.md) sobre el perfil de [P1a](P1a-native-navigation.md).
 
 ## Colocación de prueba (decisión del usuario)
 

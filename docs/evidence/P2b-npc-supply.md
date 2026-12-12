@@ -1,7 +1,7 @@
 # P2b — abastecimiento NPC acotado
 
 Fecha: 2026-10-31, Claude. Rama `codex/single-agent-plan` (`4ccd7eb`, `838e2a0`).
-Alcance: segunda entrega P2 del [plan](../NATIVE_AGENT_PLAN.md), con el contrato
+Alcance: segunda entrega P2 del [plan](../archive/NATIVE_AGENT_PLAN.md), con el contrato
 aprobado por el usuario. No incluye usar consumibles en la recuperación, Kafra o
 almacén, comercio entre jugadores ni tiendas de interior.
 

@@ -1,0 +1,158 @@
+RAGNAROK AGENTS — GUÍA PARA DIRIGIR EL PROYECTO
+=============================================
+Actualizada: 2026-11-01
+
+QUÉ ESTAMOS CONSTRUYENDO
+-----------------------
+Un pequeño grupo de jugadores de IA persistentes en Ragnarok clásico
+Pre-Renewal. Primero necesitamos que un personaje normal pueda jugar y progresar.
+Después añadiremos cooperación PvE, comercio sencillo y personalidades más creíbles.
+
+El usuario aprobó este camino:
+- OpenKore resuelve movimiento, combate y respuestas frecuentes.
+- (Actualizado) Dos funciones de modelo: un planificador más inteligente (candidato
+  en la nube, p. ej. Gemini gratis) decide la estrategia; un modelo local conversa.
+  El 9B no bastó: planner Groq gpt-oss-120b, respaldo y chat Gemma 4 12B.
+- SearXNG permite consultar mecánicas desconocidas con fuentes y límites.
+- El personaje sigue reaccionando aunque el modelo o Internet no respondan.
+- Primero uno, luego dos para cooperación, después tres y opcionalmente cinco.
+
+ESTADO REAL
+-----------
+- [VIGENTE, revisado 2026-11-27] Camino principal R1/R2: OpenKore auto.
+  P5 alcanzó Swordman con Nilo y Tarin; su controlador antiguo quedó congelado.
+- [HECHO] E1/E2: plan de compra y equipo NPC; E3: métricas y selección de arma
+  por tamaño del campo. Último registro de Nilo: Base15, Blade y defensas equipadas.
+- [PENDIENTE DE APROBACIÓN] R3 con E5: dos personajes, chat/grupo y economía útil.
+- [APARCADO POR EL USUARIO] Tanda de cuatro horas. E4 refinado es opcional.
+- Los clientes/servicios actuales no se han comprobado. Antes de ejecutar, verificar
+  perfiles R1, puertos y recursos; no reanudar runtime/p5 ni su runner congelado.
+- [HECHO] Servidor, conexión OpenKore, memoria y conversación funcional.
+- [DEMOSTRADO] Tres identidades en una demo controlada: combate, loot,
+  cooperación y comercio fijo, con runtime continuo y recuperación de transferencias.
+- [HECHO] Entrada gráfica del jugador Visitor al servidor local.
+- [DECIDIDO] Mantener Groq para planner y Gemma 4 12B para respaldo/chat.
+- [HECHO] Investigación de otros bots y plan de ejecución nativa.
+- [EXPERIMENTAL] Chat 07 probó navegación/caza de campo; la cooperación completa
+  no quedó aceptada. Sus archivos se conservan en m4-field.
+- [HECHO] P1a: novato nivel 1 separado con navegación nativa OpenKore en el mismo mapa
+  (progreso, cancelación y resultado veraz). Ver docs/evidence/P1a-native-navigation.md.
+- [HECHO] P1b: el mismo novato combate, recoge drops y se recupera solo (retirada y
+  descanso), sin el modelo. Murió una vez y se corrigió la política.
+  Ver docs/evidence/P1b-native-combat.md. P1 completo.
+- [HECHO] P2a: el mismo novato viaja entre mapas solo por portales caminables
+  (prt_fild08 -> Prontera -> prt_fild08, sin Kafra ni pago) y mantiene un diálogo
+  NPC acotado. Ver docs/evidence/P2a-portal-travel-npc.md.
+- [HECHO] P2b: decide solo (sin el modelo) cuándo abastecerse, vende su botín y
+  compra curación en una tienda NPC de Prontera, con Zeny e inventario conciliados.
+  Ver docs/evidence/P2b-npc-supply.md.
+- [PENDIENTE] Progreso individual sostenible y objetivos generales del 9B.
+- [PARCIAL] P4: interfaz standalone con categorías públicas, fuentes y caché;
+  SearXNG responde; dos muestras no dieron evidencia suficiente. Falta conexión al planner.
+- [DESPUÉS] Naturalidad, pruebas prolongadas y población de cinco.
+
+DÓNDE TRABAJAR
+---------------
+- Entrada y relevo: D:\Ragnarok Agents\m4-continuous\HANDOFF.md
+- Código y documentos actuales: D:\Ragnarok Agents\m4-continuous
+- Rama de continuación: codex/single-agent-plan
+- Plan completo: docs/NATIVE_AGENT_PLAN.md dentro de ese checkout.
+- Hechos comprobados: docs/CURRENT_STATE.md dentro de ese checkout.
+- La raíz tiene una rama anterior y cambios pendientes. No iniciar código ahí.
+- Los otros checkouts no aíslan servidor, base de datos, puertos ni GPU.
+
+CÓMO CONTINUAR AHORA
+--------------------
+- Acción vigente: aprobar primera entrega R3 (Tarin y Nilo, chat/grupo y una
+  necesidad comunicada). Diseño económico en docs/PROGRESSION_ECONOMY.md, E5.
+- Los hitos P2/P3/P5 que siguen son historial; no indican qué runner reanudar.
+- [HECHO] P2: Tarin cazó, vendió 5 objetos (+18 Zeny), compró una Apple
+  (−15) y regresó al campo. Esa muestra dejó 6/8; ver avance P3 siguiente.
+- Evidencia: docs/evidence/P2e-live-supply.md. No demuestra autonomía general.
+- [DEMOSTRADO] P3: el 9B propone continuar la meta activa y el runner valida
+  la propuesta mientras sigue jugando. 111 tests OK; prueba real continued.
+- [DEMOSTRADO] P3: exploración dinámica en vivo, una ruta llegada, dos kills
+  y dos recogidas; 6/8→8/8 en 30,641 s y 6 envíos. Después, una propuesta real
+  del 9B guardó meta 9 conservando historial, sin nuevas acciones de juego.
+  Estado tras Chat 09: 8/9, sin intención pendiente, P1 detenido. MariaDB/rAthena
+  quedan activos. Ver docs/evidence/P3-dynamic-exploration.md para límites.
+- [REVISADO] Chat 09: ruta, 6→8 kills y nueva meta 8/9 comprobadas contra JSON.
+  Esto valida la integración local; los objetivos se llamaban M4 Poring.
+- [HECHO] Chat 10: reacción implementada, 118 tests OK; muestra única 9/9
+  con ataque inmediato, sin observar cancelación real ni medir su latencia.
+- [REVISADO] Chat 10 aceptado, 123 tests; 9/9 completo sin intención pendiente.
+- [OBSERVADO] P5.4: recepcionista conciliada sin repetir diálogo; tutorial,
+  destino Swordsman, build, campo y kill 1/1 observados en una muestra. El alias
+  «M4 Poring» tiene la limitación indicada en docs/evidence/P5-tutorial-exit.md.
+  El principal revisará y pedirá aprobación antes del siguiente alcance.
+- [HISTÓRICO] P5 paso 1: adaptador de modelos (planner/chat) y evaluación de
+  candidatos con prompts reales. Ver P5 en docs/NATIVE_AGENT_PLAN.md.
+- [PENDIENTE] Mejorar selección y evidencia útil de la consulta pública.
+  Interfaz inicial standalone: 127 tests OK; no integrada al planner.
+  Ver docs/evidence/P4-public-mechanics.md. Naturalidad queda para más adelante.
+- Mantén un único chat de implementación activo; el relevo sigue en HANDOFF.md.
+- Configuración de nuevos chats: Terra 6.1, razonamiento medio
+  (gpt-6.1-terra / medium), por instrucción del usuario.
+- Flujo vigente (2026-11-01): cada subchat entrega al terminar un informe al
+  principal mediante mensaje entre chats (cambios, commits, pruebas, evidencia,
+  checkpoint y pendientes), usando la autorización del usuario y la herramienta
+  de mensajes. No basta con dejar un informe solo en su propia conversación.
+  El principal lo recoge, revisa y prepara el siguiente alcance con preguntas
+  solo si hacen falta. El usuario aprueba el siguiente paso ANTES de iniciarlo.
+  Dentro del alcance aprobado siguen vigentes las autorizaciones rutinarias.
+
+PASOS DEL CAMINO Y PROMPTS PARA MÁS ADELANTE
+-------------------------------------------
+- [HECHO] P1a: navegación nativa y perfil normal separado.
+  Prompt: "Completa la navegación nativa con progreso, cancelación y resultados
+  veraces. Conserva las demos y los datos existentes."
+
+- [HECHO] P1b: combate, loot y recuperación reactivos.
+  Prompt: "Amplía el ejecutor nativo a combate y recogida normales, y recuperación
+  local según HP/SP. Mide respuesta con inferencia ausente o lenta."
+
+- [PILOTO IMPLEMENTADO] P2: ciclo de vida individual; aceptación completa pendiente.
+  Prompt: "Haz que el mismo personaje progrese, se recupere y se abastezca cuando
+  lo necesite, con persistencia y sin premios artificiales. Empieza por novice."
+
+- [PILOTO VERIFICADO] P3: continuar y guardar metas acotadas del 9B; objetivos
+  generales pendientes.
+  Prompt: "Conecta intenciones de alto nivel con las capacidades verificadas.
+  Valida precondiciones y resultados; limita replanteamientos y espera del modelo."
+
+- [PENDIENTE] P4: conocimiento web.
+  Prompt: "Restaura/verifica SearXNG y permite consultas públicas de mecánicas
+  Pre-Renewal cuando falte conocimiento. Conserva fuentes, caché y privacidad."
+
+- [DESPUÉS DE REVISAR EL BOT INDIVIDUAL] Segundo jugador.
+  Prompt: "Añade cooperación PvE y comercio sencillo entre dos jugadores autónomos,
+  con memorias aisladas y resultados confirmados por ambos."
+
+- [ACTUAL] P5: progresión autónoma de un novato nuevo hasta primera clase.
+  Pasos: modelos planner/chat; stats/habilidades/equipo; campos por nivel y
+  peligro; salida normal del tutorial; cambio de clase; prueba larga; segundo jugador.
+  Prompt: "Haz que un personaje nuevo de nivel 1 decida por sí mismo cómo progresar
+  hasta primera clase, con decisiones registradas y sin premios ni recolocaciones."
+
+Estos prompts orientan la siguiente entrega; no autorizan empezar todas a la vez.
+P1–P4 y sus criterios completos están en docs/NATIVE_AGENT_PLAN.md.
+
+CÓMO EVITAR PRUEBAS INTERMINABLES
+--------------------------------
+- Primero probar decisiones y fallos con estados reproducibles.
+- En vivo, verificar solo la capacidad que cambió, con un límite y resumen final.
+- Tras dos fallos por la misma causa, revisar antes de repetir.
+- Los scripts pueden trabajar y terminar sin un chat esperando cada acción.
+- Comprobar el resultado no requiere narrar cada paso ni consumir inferencia por tick.
+- No pedir otra prueba larga solo porque una entrega terminó.
+
+CÓMO PEDIR UN RELEVO
+--------------------
+- Di "prepara el relevo" al agente que está trabajando.
+- El agente actualiza HANDOFF.md, estado y registro local de chats.
+- En el otro asistente di "toma el control".
+- El registro conserva contexto; no crea automáticamente un chat en Claude.
+- Un relevo anterior tuvo un fallo de registro por la carpeta asociada al chat.
+  El registro entrante actual sí se actualizó; HANDOFF.md conserva el contexto vigente.
+- Los detalles de errores antiguos están en docs/evidence; no hace falta releerlos
+  todos para cada paso. Consultarlos cuando sean relevantes.

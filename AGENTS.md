@@ -1,10 +1,3 @@
-# Relevo Codex ↔ Claude
-
-El usuario alterna entre Codex y Claude en los mismos proyectos.
-- Si dice "toma el control" o "prepara el relevo": lee `C:\Users\azusu\AI_PROTOCOL.md` y síguelo.
-- Tras un avance o decisión importante, actualiza brevemente el `HANDOFF.md` del proyecto con lo que ya sabes (checkpoint; sin reanalizar).
-- No releas el protocolo ni HANDOFF.md en cada prompt.
-
 # Repository rules
 
 Build a persistent community of believable AI players on a classic/pre-Renewal Ragnarok Online private server. Prioritize continuity, social behavior, and reliable gameplay over population size. Start with one agent, then three to five.
@@ -45,7 +38,8 @@ Build a persistent community of believable AI players on a classic/pre-Renewal R
 ## Read when relevant
 
 - [README](README.md): entry point and verified operating commands.
-- [Architecture](docs/ARCHITECTURE.md): component boundaries, constraints, and decision rationale.
-- [Roadmap](docs/ROADMAP.md): milestone scope and acceptance criteria.
-- [Current state](docs/CURRENT_STATE.md): compact handoff; consult when starting implementation or resuming after a gap.
-- [User guide](docs/USER_GUIDE.txt): milestone status, chat structure and starter prompts; update when status or direction changes.
+- [Architecture](docs/ARCHITECTURE.md): current R2 main path, components, frozen code and environment.
+- [Roadmap](docs/ROADMAP.md): track glossary (M/P/R/E), what is done, R3 scope and acceptance.
+- [Current state](docs/CURRENT_STATE.md): verified facts only, open risks, next action; read when resuming.
+- [User guide](docs/USER_GUIDE.txt): how to steer the project and request a handoff; no status list.
+- [Archive](docs/archive/): superseded plans, state log and demo commands; read only for history.
