@@ -46,6 +46,7 @@ sys.path.insert(0, str(ROOT))
 from agent.build_policy import hunt_rule
 from scripts import m1, build_r1_profile
 from scripts.sysinfo import ram_sample
+from agent.social import write_request
 
 # Per character: login, bridge port, client name, runtime dir, secrets, policy and
 # the registries of other profiles on the same account (never run two at once).
@@ -57,7 +58,7 @@ CHARACTERS = {
 }
 WHO = 'tarin'
 NAME, USERID, PORT, CLIENT = 'Tarin', 'p1solo', 8772, 'r1-tarin'
-PLUGINS = 'r1_observer,r1_social,r1_reload,r1_flee,r1_equip,r1_live,raiseStat,raiseSkill'
+PLUGINS = 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_live,raiseStat,raiseSkill'
 JOBS = {0: 'Novice', 1: 'Swordman'}  # OpenKore jobID -> classes the generator knows skill prefixes for
 RELOAD_CONFIRM_S = 60
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}
@@ -500,6 +501,18 @@ def rotate_events(path, limit=ROTATE_BYTES):
         path.rename(path.with_name(f'events-{int(time.time())}.jsonl'))
 
 
+def social_controller(runtime):
+    """R3 social controller of this character: greets the other project bots (agent/social.py);
+    the graphical observer account is never addressed."""
+    from agent.social import SocialController
+    try:
+        observer = json.loads((ROOT/'config/r1-observer.json').read_text(encoding='utf-8'))['character']
+    except (OSError, ValueError, KeyError):
+        observer = None
+    return SocialController(NAME, [c['name'] for c in CHARACTERS.values()], paths(runtime)['base']/'social.json',
+                            ignore=[observer] if observer else [])
+
+
 class EventTail:
     """Observer events since `since`, read incrementally: each poll parses only the
     complete lines appended after the previous one (the first poll reads the file once)."""
@@ -658,6 +671,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                    if k in ('equipment', 'builds', 'size_fix', 'monsters', 'fields')}
     gear_loaded, gear_refit_t = last_gear_buy(p['gear']), 0
     tail, gpu_last, gpu_t = EventTail(p['events'], started), None, -GPU_EVERY_S
+    social, social_seen, social_log = social_controller(runtime), 0, []
 
     def request_reload(name, trigger, result, **extra):
         """The single sync point: the profile is written; ask r1_reload to apply it and
@@ -669,7 +683,17 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
 
     try:
         while time.time() - started < seconds:
-            time.sleep(10)
+            for _ in range(5 if social else 1):
+                time.sleep(2 if social else 10)
+                if social:
+                    # R3: the social controller reacts within seconds (a peer may only pass by);
+                    # it sees only new own events and may hand one say to r1_act.
+                    events = tail.poll()
+                    request = social.step(events[social_seen:])
+                    social_seen = len(events)
+                    if request:
+                        write_request(p['observer'], request)
+                        social_log.append({'t': time.time(), **request})
             if not alive(pid):
                 reason = 'client_exited'; break
             sample = resources(pid, gpu=time.time() - gpu_t >= GPU_EVERY_S)
@@ -796,6 +820,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     cpu = [r for r in res if r['cpu_s'] is not None]
     gpu = [r['gpu_used_mib'] for r in res if r['gpu_used_mib'] is not None]
     out['refit_requests'] = refit_log
+    out['social_requests'] = social_log
     out['progress'] = progress_report(runtime, started, lock, events)
     out.update({'ram_min_gib': round(ram_min / 2**30, 2), 'stop_reason': reason, 'started': started, 'ended': time.time(), 'pid': pid,
                 'resources': {'samples': len(res),

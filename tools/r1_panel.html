@@ -204,7 +204,7 @@ const TRAIL_S = 15 * 60;
 const SHOWN = new Set(['kill', 'died', 'level', 'reloaded', 'flee', 'equip_requested', 'equip_gave_up', 'map',
   'npc_talk', 'teleport', 'disconnected', 'in_game', 'zeny']);
 // R3 perception (bridge/r1/r1_social.pl): shown in the Social card and in the main log.
-const SOCIAL = new Set(['chat', 'seen', 'party_invite', 'party_change', 'deal_offer', 'deal_result']);
+const SOCIAL = new Set(['chat', 'seen', 'party_invite', 'party_change', 'deal_offer', 'deal_result', 'act_done', 'act_failed']);
 for (const t of SOCIAL) SHOWN.add(t);
 const CHANNEL = {public: 'público', party: 'grupo', whisper: 'susurro'};
 let offset = -1, events = [], names = {items: {}, monsters: {}}, state = {}, bot = '', botList = [], stats = null, gen = 0;
@@ -245,6 +245,8 @@ function describe(e) {
     case 'party_change': return e.event === 'join' ? `${e.name} entró al grupo` : `${e.name || 'alguien'} salió del grupo`;
     case 'deal_offer': return `${e.from} ofrece un intercambio`;
     case 'deal_result': return e.result === 'complete' ? 'Intercambio completado' : 'Intercambio cancelado';
+    case 'act_done': return `Dijo [${CHANNEL[e.channel] || e.channel}${e.to ? ' a ' + e.to : ''}]: ${e.text}`;
+    case 'act_failed': return `No se envió (${e.id}): ${e.error}`;
     case 'teleport': return 'Usó Fly Wing';
     case 'disconnected': return 'Desconectado';
     case 'in_game': return 'Entró al juego';

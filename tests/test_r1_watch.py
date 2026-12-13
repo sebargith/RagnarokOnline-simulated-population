@@ -58,7 +58,8 @@ class World:
         for target, value in {'time': self.clock, 'bind': lambda rt: None, 'alive': lambda pid: self.alive,
                               'resources': lambda pid, **kw: self.resources(pid, **kw), 'stop': self.stop,
                               'prepare': self.prepare, 'progress_report': lambda *a, **k: {},
-                              'gear_buy': lambda *a: self.gear, 'FieldChoice': self.choice}.items():
+                              'gear_buy': lambda *a: self.gear, 'FieldChoice': self.choice,
+                              'social_controller': lambda rt: None}.items():  # R3 social: tests/test_r3_social.py
             patcher = mock.patch.object(run_r1, target, value)
             patcher.start()
             test.addCleanup(patcher.stop)
@@ -290,3 +291,21 @@ class Facts(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Social(unittest.TestCase):
+    def test_social_request_reaches_r1_act_and_the_summary(self):
+        w = World(self)
+        calls = []
+
+        class Fake:
+            def step(self, events):
+                calls.append(len(events))
+                return {'id': 'greet-nilo-1', 'action': 'say', 'channel': 'public', 'text': 'Hi Nilo!'} \
+                    if len(calls) == 3 else None
+        with mock.patch.object(run_r1, 'social_controller', lambda rt: Fake()):
+            out = w.watch(30)
+        request = json.loads((w.p['observer']/'act.request').read_text(encoding='utf-8'))
+        self.assertEqual(request['text'], 'Hi Nilo!')
+        self.assertEqual([r['id'] for r in out['social_requests']], ['greet-nilo-1'])
+        self.assertGreaterEqual(len(calls), 10)  # polled every 2 s, not every 10 s
