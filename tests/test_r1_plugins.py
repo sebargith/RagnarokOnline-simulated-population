@@ -138,3 +138,47 @@ class Contract(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+SOCIAL_CHECK = r"""
+BEGIN { package Plugins; our %h; sub register {} sub addHooks { shift; $h{$_->[0]} = $_->[1] for @_; 1 } sub delHooks {}
+        $INC{'Plugins.pm'} = 1; }
+package FakeNet; sub getState { Network::IN_GAME() }
+package FakeField; sub baseName { 'prt_fild08' }
+package FakeList; sub getItems { $_[0]{items} }
+package main;
+do $ENV{R1_SOCIAL} or die "load: $@ $!";
+$Globals::net = bless {}, 'FakeNet'; $Globals::char = {}; $Globals::field = bless {}, 'FakeField';
+my $nilo = {ID => 'A', name => 'Nilo', lv => 16, jobID => 1, pos_to => {x => 10, y => 20}};
+my $pending = {ID => 'B', name => undef, pos_to => {x => 1, y => 1}};
+$Globals::playersList = bless {items => [$nilo, $pending]}, 'FakeList';
+R1Social::scan();                       # Nilo appears; the unnamed player is not reported yet
+$Plugins::h{packet_pubMsg}->(undef, {MsgUser => 'Nilo', Msg => "hi\x{2192}\n" . ('x' x 300)});
+$Plugins::h{packet_partyMsg}->(undef, {MsgUser => 'Nilo', Msg => 'party'});
+$Plugins::h{incoming_deal}->(undef, {name => 'Nilo'});
+$Globals::playersList->{items} = [];
+no warnings 'redefine'; *Time::HiRes::time = sub { 1e10 }; *R1Social::time = sub { 1e10 };
+R1Social::scan();                       # Nilo leaves
+print "ok\n";
+"""
+
+
+class Social(unittest.TestCase):
+    def test_perceives_chat_presence_and_deals_only(self):
+        exe = perl()
+        with tempfile.TemporaryDirectory() as temp:
+            env = dict(os.environ, R1_OBSERVER_DIR=temp, R1_SOCIAL=str(ROOT/'bridge/r1/r1_social.pl'))
+            r = subprocess.run([exe, f'-I{OPENKORE/"src"}', f'-I{OPENKORE/"src/deps"}', f'-I{ROOT/"bridge/lib"}',
+                                '-e', SOCIAL_CHECK], capture_output=True, text=True, timeout=60, env=env)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, 'ok'), r.stderr[-2000:])
+            events = [json.loads(line) for line in (Path(temp)/'events.jsonl').read_bytes().decode('utf-8').splitlines()]
+        self.assertEqual([(e['type'], e.get('event') or e.get('channel') or e.get('from')) for e in events],
+                         [('seen', 'appear'), ('chat', 'public'), ('chat', 'party'), ('deal_offer', 'Nilo'), ('seen', 'leave')])
+        self.assertEqual((events[0]['name'], events[0]['x'], events[0]['map']), ('Nilo', 10, 'prt_fild08'))
+        text_ = events[1]['text']
+        self.assertTrue(text_.startswith('hi\u2192 x') and len(text_) == 240, text_)
+
+    def test_sends_nothing(self):
+        body = text('r1_social.pl')
+        for forbidden in ('sendMessage', 'Commands::run', 'messenger', '$messageSender', 'configModify'):
+            self.assertNotIn(forbidden, body)

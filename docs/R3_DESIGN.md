@@ -65,8 +65,8 @@ hace imposible la conversación entre bots. Se conserva su regla de aislamiento.
 
 | Paso | Entrega | Prueba |
 |---|---|---|
-| S0 | Borrar el código congelado (lote D), quitar el estado global `WHO` de `run_r1.py` y el límite de inferencia compartido | Suite; dos supervisores a la vez 10 min sin interferencia |
-| S1 | `r1_social` + panel | Dos bots en el mismo campo: cada uno registra al otro (`seen`) y el chat de prueba |
+| S0 ✅ | Borrar el código congelado (lote D), quitar el estado global `WHO` de `run_r1.py` y el límite de inferencia compartido | Suite; dos supervisores a la vez 10 min sin interferencia. **Hecho 2026-12-12:** lote D (3b4fee4, 34bf0a5), `shared_gate` (e1c12cc); Tarin y Nilo 35 min juntos sin muertes, desconexiones ni inesperados. `WHO` se mantiene: se fija una vez por proceso y cada bot tiene su supervisor, así que no interfiere |
+| S1 | `r1_social` + panel | Dos bots en el mismo campo: cada uno registra al otro (`seen`) y el chat de prueba. **2026-12-13:** `seen` verificado en vivo (15 min en prt_fild08: cada bot registró al otro en el mismo segundo, con nivel y clase correctos; tarjeta «Social» del panel). Falta el chat de prueba: lo envía el usuario desde Visitor (`/w Tarin hello`), porque los bots no hablan hasta S2 |
 | S2 | `r1_act say` con límites; saludo con plantilla (sin LLM) | Se saludan una vez; ningún bucle |
 | S3 | Diálogo con Gemma y memoria de relaciones | 15 min: conversaciones cerradas por el controlador, ≤ 6 turnos |
 | S4 | Grupo: invitar/aceptar, cazar el mismo campo | 20 min en grupo; kills/h de cada uno ≥ 70 % de su base en solitario |

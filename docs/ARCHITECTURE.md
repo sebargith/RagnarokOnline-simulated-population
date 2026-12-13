@@ -30,6 +30,9 @@ run_r1.py (supervisor, 1 por personaje) ──reload──▶ OpenKore auto + pl
   - `first-job` (Job 10) y `class-refit` usan el puente para lo irreversible y rehacen la política.
 - **Plugins OpenKore** (`bridge/r1/`, registro común `bridge/lib/R1Log.pm`, eventos JSON UTF-8):
   - `r1_observer`: muestras y eventos en `mainLoop_post` (también fuera de `AI_pre`); solo lee;
+  - `r1_social` (R3 S1): solo lee; registra `chat` (público/grupo/susurro, ≤ 240), `seen` (otro jugador con nombre
+    entra o sale de la vista), `party_invite`, `party_change`, `deal_offer` y `deal_result`. Los personajes ocultos
+    por el servidor (el observador gráfico) no llegan al cliente y no aparecen;
   - `r1_reload`: toma `reload.request` de forma atómica y recarga el perfil;
   - `r1_flee`: sin Fly Wing, huye por la ruta nativa sin atacar;
   - `r1_equip`: equipa el plan de equipo por ranura, con reintentos acotados (`equip_requested`, `equip_gave_up`);
