@@ -16,8 +16,9 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - Botón «Juego real»: tabla ragnarok.r1_observe y NPC npc/custom/r1-observer.txt instalados; map-server
   reiniciado (forzado: no atiende la señal de cierre; sin nadie conectado). Visitor oculto sigue al bot del panel.
   El inicio de sesión gráfico lo hace el usuario; camino gráfico completo aún sin verificar.
-- R3 S0 cerrado (R3_DESIGN). S1: plugin `r1_social` (solo lectura) y tarjeta «Social» del panel; `seen` verificado en
-  vivo; falta un chat de prueba enviado por el usuario desde Visitor. Panel: ruta de sesión, cuota compartida, «Cuenta».
+- R3 S0 y S1 cerrados (R3_DESIGN). S1: plugin `r1_social` (solo lectura) y tarjeta «Social»; `seen` y chat
+  (susurro y público de Visitor) verificados en vivo. El chat público del observador oculto llega a los bots:
+  S2+ debe ignorar a la cuenta observadora. Panel: ruta de sesión, cuota compartida, «Cuenta».
   Nilo quedó con field.json = prt_fild08 (decisión `operator` de la prueba S1); el planner lo cambia en su próxima decisión.
 ## Decisiones vigentes
 - Tanda ≥ 4 h aparcada por el usuario; no bloquear R3 con más grind individual.
@@ -31,8 +32,8 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - No demostrados en vivo: ≥ 4 h, muerte nueva con reaparición, r1_flee sin alas, recarga y equipo desde el lote B.
 - Verificar procesos, servicios y recursos antes de cualquier ejecución.
 ## Próxima acción
-R3 aprobado y en curso (docs/R3_DESIGN.md). Cerrar S1 con un chat de prueba desde Visitor; después S2
-(`r1_act say` con límites y saludo por plantilla, sin LLM).
+R3 en curso (docs/R3_DESIGN.md). Siguiente: S2 (`r1_act say` con límites y saludo por plantilla, sin LLM;
+ignorar a la cuenta observadora).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
 docs/CURRENT_STATE.md; docs/ROADMAP.md; docs/ARCHITECTURE.md; docs/research/AUDIT-2026-12.md.
