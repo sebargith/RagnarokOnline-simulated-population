@@ -462,6 +462,24 @@ def window(url, profile, title):
                              f'--class=R1Panel{title}'])
 
 
+def close_previous(profile):
+    """One panel at a time: stop earlier panel servers and the Edge app windows of this panel's own
+    profile (nothing else of Edge), so reopening replaces the window instead of adding one."""
+    if os.name != 'nt':
+        return
+    me = os.getpid()
+    script = (
+        "$p = '%s'; $me = %d;"
+        "Get-CimInstance Win32_Process | Where-Object {"
+        " ($_.Name -eq 'msedge.exe' -and $_.CommandLine -like ('*--user-data-dir=' + $p + '*')) -or"
+        " ($_.Name -in 'python.exe','pythonw.exe' -and $_.CommandLine -like '*r1_panel.py*' -and $_.ProcessId -ne $me"
+        "  -and $_.ProcessId -ne (Get-CimInstance Win32_Process -Filter \"ProcessId=$me\").ParentProcessId)"
+        "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    ) % (str(profile).replace("'", "''"), me)
+    subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True, timeout=30,
+                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--runtime', required=True, type=Path)
@@ -473,6 +491,9 @@ def main():
     pages = {'/': (ROOT/'tools/r1_panel.html').read_text(encoding='utf-8'),
              '/view': (ROOT/'tools/r1_view.html').read_text(encoding='utf-8')}
     port, seen = (0, [None]) if args.window else (args.port, None)
+    profile = runtime/'r1-panel/edge-profile'
+    if args.window:
+        close_previous(profile)
     try:
         game = RealGame(runtime)
     except (OSError, ValueError):
@@ -482,7 +503,7 @@ def main():
     if args.window:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         opened = time.time()
-        window(url, args.runtime.resolve()/'r1-panel/edge-profile', args.character.title())
+        window(url, profile, args.character.title())
         while (time.time() - seen[0] < IDLE_STOP_S) if seen[0] else (time.time() - opened < FIRST_REQUEST_S):
             time.sleep(2)
         server.shutdown()
