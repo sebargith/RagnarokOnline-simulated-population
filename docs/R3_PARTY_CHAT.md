@@ -69,8 +69,9 @@ los 15 min de espera entre aperturas, como está previsto.
 
 Observaciones, sin cambios:
 - Nilo saludó en público («Hi Tarin!») al reconectar. La respuesta de Tarin falló 6 veces con «peer not in view»
-  porque la conversación pública sigue en público aunque ambos estén en grupo. Mejora posible: si el compañero
-  está en el grupo y lejos, responder por chat de grupo.
+  porque la conversación pública seguía en público aunque ambos estuvieran en grupo. **Corregido después (mismo
+  día):** si una respuesta pública falla porque el compañero está lejos y es miembro del grupo conectado, esa
+  conversación pasa al chat de grupo. Cubierto por tests; aún no observado en vivo.
 - En la segunda charla hablan de «explorar una zona nueva»; nada lo convierte en acción, es solo conversación.
 - Primer intento inválido por error de lanzamiento (`--max-seconds 600` cortaba la caza a los 9,5 min). Corregido
   en `r3_pair.py`: los supervisores viven lo que dura el objetivo más la caza.

@@ -220,6 +220,40 @@ class PartyChat(Base):
         self.assertEqual([l['speaker'] for l in c.conv['Tarin']['lines']], ['Tarin', 'Nilo'])
         c.close()
 
+    def test_public_reply_to_a_far_party_member_moves_to_party_chat(self):
+        # live: Nilo greeted in public on reconnecting, Tarin's reply failed 6 times with 'peer not in view'
+        self.service.lines = ['Hi Nilo, good to see you.']
+        c = self.controller(talker=True, me='Tarin')
+        self.party(c)
+        c.step([chat('Nilo', 'Hi Tarin!', self.clock.t)])
+        r = None
+        for _ in range(3):
+            self.clock.t += 1
+            r = r or c.step([])
+        self.assertEqual((r['channel'], r['near']), ('public', 'Nilo'))
+        self.clock.t += 1
+        self.assertIsNone(c.step([self.done(r, ok=False, error='peer not in view')]))
+        self.clock.t += RETRY_S
+        again = c.step([])
+        self.assertEqual((again['channel'], again['text']), ('party', 'Hi Nilo, good to see you.'))
+        self.assertNotIn('near', again)
+        self.assertEqual(c.conv['Nilo']['channel'], 'party')   # the rest of this conversation stays there
+        c.close()
+
+    def test_public_reply_to_a_far_non_member_keeps_waiting_in_public(self):
+        self.service.lines = ['Hi Nilo.']
+        c = self.controller(talker=True, me='Tarin')
+        c.step([chat('Nilo', 'Hi Tarin!', self.clock.t)])
+        r = None
+        for _ in range(3):
+            self.clock.t += 1
+            r = r or c.step([])
+        self.clock.t += 1
+        c.step([self.done(r, ok=False, error='peer too far')])
+        self.clock.t += RETRY_S
+        self.assertEqual(c.step([])['channel'], 'public')
+        c.close()
+
     def test_trade_lines_and_non_members_never_become_conversation(self):
         c = self.controller(talker=True)
         self.party(c)

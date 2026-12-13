@@ -29,7 +29,8 @@ and hands at most one request at a time to r1_act.
   a conversation like public chat, answered on the party channel at any distance. A bot opens one with a fixed line
   on its own facts (base level up, back on its feet after dying, back from restocking) or, as leader, asks
   'How is the hunt going?' after CHECKIN_S without a conversation; at most one opener per OPEN_COOLDOWN_S.
-  Drafts that would read as a fixed trade line are dropped.
+  Drafts that would read as a fixed trade line are dropped. A public conversation whose reply fails because the
+  peer is too far moves to party chat when the peer is an online party member.
 - Test fixture (r3_pair only, declared in its report): {'stock': {item: wanted}, 'reciprocity_full': [peers]}.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
   public lines only when the peer is close enough to hear (r1_act 'near'), retried for RETRY_WINDOW_S.
@@ -224,6 +225,10 @@ class SocialController:
     def in_party(self, name=None):
         p = self.party or {}
         return bool(p.get('joined')) and (name is None or name in p.get('members', ()))
+
+    def _party_peer(self, name):
+        """A member of this bot's party, online now: reachable over party chat at any distance."""
+        return self.in_party(name) and name in ((self.party or {}).get('online') or ())
 
     def _party_step(self, now):
         """Answer a pending invite, or (as leader) create the party and invite a friendly peer."""
@@ -503,7 +508,13 @@ class SocialController:
                 elif f['kind'] == 'open' and str(e.get('error', '')).startswith('rate limit: too soon'):
                     self.topic = {'text': f['text'], 't': now, 'at': now + RETRY_S}  # after r1_act's gap between lines
                 elif str(e.get('error', '')).startswith('peer ') and f['kind'] == 'say':
-                    self.outbox = self.outbox or {'peer': f['peer'], 'text': f['text'], 'since': now}
+                    c = self.open_conversation(f['peer'])
+                    if c and self._party_peer(f['peer']):
+                        # too far for public chat, but in the party: carry the conversation over party chat
+                        c['channel'] = 'party'
+                        self.outbox = {'peer': f['peer'], 'text': f['text'], 'since': now, 'channel': 'party'}
+                    else:
+                        self.outbox = self.outbox or {'peer': f['peer'], 'text': f['text'], 'since': now}
         for peer, c in list(self.conv.items()):
             if c['closed'] is None and now - c['last'] > IDLE_S:
                 self._close(peer)
@@ -523,7 +534,7 @@ class SocialController:
             if now - o['since'] > RETRY_WINDOW_S or not self.open_conversation(o['peer']) or capped:
                 self.outbox = None
             elif now - self.tried.get(o['peer'], 0) >= RETRY_S and self._fit():
-                return self._say('say', o['peer'], o['text'], now)
+                return self._say('say', o['peer'], o['text'], now, o.get('channel', 'public'))
         # 2. A drafted reply that just arrived.
         if self.talker:
             drafted = self.talker.poll()
