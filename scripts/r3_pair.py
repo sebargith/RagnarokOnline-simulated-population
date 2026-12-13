@@ -105,16 +105,95 @@ def ledger_reader(runtime):
 GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party, 'deal': deal}
 
 
+SOLO_KILLS_PER_H = {'tarin': 305, 'nilo': 413}  # S1, 15 min, both on prt_fild08 without a party
+CONVERSATION_GAP_S = 90
+
+
 def hold_stats(by_bot, seconds):
-    """Kills per hour of each bot while holding (S4: hunting as a party), and time both were in the party."""
+    """Per bot while holding (S4 party hunting, S6 acceptance): kills/h against the solo reference, deaths,
+    social activity (lines said/heard, conversations split by CONVERSATION_GAP_S, the longest one),
+    time in a party with the other bot, gifts and their outcome."""
+    from agent.social import MAX_TURNS
     out = {}
+    names = set(BOTS.values())
     for bot, ev in by_bot.items():
         kills = sum(1 for e in ev if e['type'] == 'kill')
-        states = [e for e in ev if e['type'] == 'party_state']
-        out[bot] = {'kills': kills, 'kills_per_h': round(kills * 3600 / seconds, 1) if seconds else None,
+        said = [e for e in ev if e['type'] == 'act_done' and e.get('action', 'say') == 'say']
+        heard = [e for e in ev if e['type'] == 'chat' and e.get('speaker') in names - {BOTS[bot]}]
+        lines = sorted(e['t'] for e in said + heard if e.get('channel') in ('public', 'whisper'))
+        convs, run = [], []
+        for t in lines:
+            if run and t - run[-1] > CONVERSATION_GAP_S:
+                convs.append(len(run)); run = []
+            run.append(t)
+        if run:
+            convs.append(len(run))
+        party_s, since = 0.0, None
+        for e in [e for e in ev if e['type'] == 'party_state']:
+            together = e.get('joined') and names <= set(e.get('online') or ())
+            if together and since is None:
+                since = e['t']
+            elif not together and since is not None:
+                party_s += e['t'] - since; since = None
+        if since is not None and ev:
+            party_s += max(e['t'] for e in ev) - since
+        hours = seconds / 3600 if seconds else 0
+        out[bot] = {'kills': kills, 'kills_per_h': round(kills / hours, 1) if hours else None,
+                    'vs_solo': round(kills / hours / SOLO_KILLS_PER_H[bot], 2) if hours and bot in SOLO_KILLS_PER_H else None,
                     'deaths': sum(1 for e in ev if e['type'] == 'died'),
-                    'party_changes': len(states), 'map': next((e.get('map') for e in reversed(ev) if e['type'] == 'sample'), None)}
+                    'disconnects': sum(1 for e in ev if e['type'] == 'disconnected'),
+                    'said': len(said), 'heard': len(heard),
+                    'messages_per_h': round(len(said) / hours, 1) if hours else None,
+                    'conversations': len(convs), 'longest_conversation': max(convs, default=0),
+                    'conversation_loop': max(convs, default=0) > MAX_TURNS,
+                    'party_s': round(party_s),
+                    'deals': [{k: e.get(k) for k in ('action', 'peer', 'item', 'amount', 'before', 'after', 'result', 'error')}
+                              for e in ev if e['type'] in ('act_done', 'act_failed')
+                              and str(e.get('action', '')).startswith('deal_')],
+                    'map': next((e.get('map') for e in reversed(ev) if e['type'] == 'sample'), None)}
     return out
+
+
+class Stall:
+    """Ends a run early instead of waiting out its time: before the goal, no new social event from either bot
+    for GOAL_IDLE_S once both are in game; while holding, a bot without a kill and without moving for
+    HOLD_IDLE_S. Prints one status line per STATUS_S (elapsed, kills, position, last social event age)."""
+    GOAL_IDLE_S, HOLD_IDLE_S, STATUS_S = 150, 240, 60
+    SOCIAL = ('seen', 'chat', 'act_done', 'act_failed', 'party_state', 'party_invite', 'party_change', 'deal_offer')
+
+    def __init__(self, since):
+        self.since, self.status_t = since, since
+
+    def check(self, by_bot, now, goal):
+        social = [e['t'] for ev in by_bot.values() for e in ev if e['type'] in self.SOCIAL]
+        rows = {}
+        for bot, ev in by_bot.items():
+            samples = [e for e in ev if e['type'] == 'sample' and e.get('connected')]
+            kills = [e['t'] for e in ev if e['type'] == 'kill']
+            moved = [samples[i]['t'] for i in range(1, len(samples))
+                     if (samples[i]['x'], samples[i]['y']) != (samples[i - 1]['x'], samples[i - 1]['y'])]
+            active = max(kills[-1:] + moved[-1:] + [samples[0]['t'] if samples else self.since])
+            rows[bot] = {'kills': len(kills), 'pos': samples and (samples[-1]['x'], samples[-1]['y']),
+                         'idle_s': round(now - active), 'in_game': bool(samples)}
+        if now - self.status_t >= self.STATUS_S:
+            self.status_t = now
+            print(json.dumps({'status': round(now - self.since), 'social_idle_s': round(now - max(social, default=self.since)),
+                              **rows}), flush=True)
+        if goal:
+            ready = [min(e['t'] for e in ev if e['type'] == 'sample') for ev in by_bot.values()
+                     if any(e['type'] == 'sample' for e in ev)]
+            if len(ready) == len(by_bot) and now - max(social + ready) > self.GOAL_IDLE_S:
+                return self._alert(f'no social progress for {self.GOAL_IDLE_S} s before the goal', rows)
+        else:
+            idle = [b for b, r in rows.items() if r['in_game'] and r['idle_s'] > self.HOLD_IDLE_S]
+            if idle:
+                return self._alert(f'{", ".join(idle)} without a kill or a step for {self.HOLD_IDLE_S} s', rows)
+        return None
+
+    def _alert(self, why, rows):
+        alert = {'ALERT': why, 'bots': rows}
+        print(json.dumps(alert), flush=True)
+        return alert
 
 
 def warm_chat_model(timeout=200):
@@ -189,11 +268,16 @@ def main():
                                                       '--ram-min-gib', str(args.ram_min_gib), '--summary', str(summary)],
                                               cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), summary)
         met, detail = False, None
+        watch_ = Stall(time.time())
         while time.time() - started < args.max_seconds + 60:
             time.sleep(POLL_S)
             by_bot = {b: events_since(runtime, b, started) for b in BOTS}
             met, detail = (deal(by_bot, ledger_reader(runtime)) if args.goal == 'deal' else GOALS[args.goal](by_bot))
             if met or any(w.poll() is not None for w, _ in watchers.values()):
+                break
+            alert = watch_.check(by_bot, time.time(), goal=True)
+            if alert:
+                report['stalled'] = alert
                 break
         report.update(goal_met=met, goal_detail=detail, seconds_to_goal=round(time.time() - started) if met else None)
         if met and args.hold_seconds:
@@ -201,8 +285,13 @@ def main():
             run_r1.set_meet(runtime, meet['map'], args.hold_seconds + 600)
             hold_start = time.time()
             hold_end = hold_start + args.hold_seconds
+            watch_ = Stall(hold_start)
             while time.time() < hold_end and all(w.poll() is None for w, _ in watchers.values()):
                 time.sleep(POLL_S)
+                alert = watch_.check({b: events_since(runtime, b, hold_start) for b in BOTS}, time.time(), goal=False)
+                if alert:
+                    report['stalled'] = alert
+                    break
             report['held_s'] = round(time.time() - hold_start)
             report['hold'] = hold_stats({b: events_since(runtime, b, hold_start) for b in BOTS}, report['held_s'])
     finally:
@@ -219,7 +308,7 @@ def main():
             except subprocess.TimeoutExpired:
                 w.kill()
             s = run_r1.load(summary, {})
-            report.setdefault('bots', {})[bot] = {k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'deaths',
+            report.setdefault('bots', {})[bot] = {k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'resources', 'deaths',
                                                                        'unexpected', 'disconnects', 'social_requests')}
         run_r1.set_meet(runtime, None, 0)
     by_bot = {b: events_since(runtime, b, started) for b in BOTS}
@@ -228,7 +317,7 @@ def main():
     out = args.out or runtime/'shared'/f"r3-{args.goal}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
-    print(json.dumps({k: report.get(k) for k in ('goal', 'goal_met', 'seconds_to_goal', 'goal_detail')}
+    print(json.dumps({k: report.get(k) for k in ('goal', 'goal_met', 'seconds_to_goal', 'goal_detail', 'stalled')}
                      | {'report': str(out)}, ensure_ascii=False))
     return 0 if report.get('goal_met') else 1
 

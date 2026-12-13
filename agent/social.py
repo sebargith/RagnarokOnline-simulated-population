@@ -186,8 +186,10 @@ class SocialController:
             if self.me > peer or peer in self.ignore or peer not in self.present or self.in_party(peer):
                 continue
             c = self.conv.get(peer)
-            if not c or not any(line['speaker'] == peer for line in c['lines']):
-                continue  # invite only a peer that has talked to this bot
+            talked = c and any(line['speaker'] == peer for line in c['lines'])
+            known = self.relations and (self.relations.summary(peer).get('messages_in') or 0) > 0
+            if not (talked or known):
+                continue  # invite only a peer that has talked to this bot (now, or before: relationship memory)
             if not self.in_party():
                 if now - self.party_tried.get('create', -CREATE_RETRY_S) >= CREATE_RETRY_S:
                     return self._party_act('party_create', 'create', now, name=party_name(self.me))

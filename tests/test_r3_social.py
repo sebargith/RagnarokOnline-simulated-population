@@ -269,6 +269,14 @@ class Party(Base):
         finally:
             c.close()
 
+    def test_invites_a_known_peer_after_a_restart_without_new_lines(self):
+        self.c.relations.heard('Tarin', 'Hi Nilo!', 'public')
+        self.c.relations.bump('Tarin', 'messages_in')
+        t = self.clock.t
+        self.c.state['greeted']['Tarin'] = t  # greeted minutes ago: no new greeting, no new line
+        r = self.c.step([self.state(t), seen('Tarin', t)])
+        self.assertEqual(r['action'], 'party_create')
+
     def test_no_invite_without_known_membership_or_as_a_plain_member(self):
         t = self.clock.t
         self.c.step([seen('Tarin', t), chat('Tarin', 'Hi Nilo!', t)])

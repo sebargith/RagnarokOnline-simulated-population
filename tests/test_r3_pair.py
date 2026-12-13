@@ -78,10 +78,30 @@ class Goals(unittest.TestCase):
         self.assertEqual((d['lines'], d['within_max_turns'], d['transcript'][0]), (4, True, 'Tarin: Hi'))
         self.assertFalse(r3_pair.conversation({'tarin': tarin[:2], 'nilo': nilo}, now=30)[0])
 
+    def test_stall_before_the_goal_and_while_holding(self):
+        sample = lambda t, x=10: {'type': 'sample', 'connected': True, 'x': x, 'y': 10, 't': t}
+        st = r3_pair.Stall(0)
+        quiet = {'tarin': [sample(5), sample(100)], 'nilo': [sample(6), {'type': 'seen', 't': 20}]}
+        self.assertIsNone(st.check(quiet, 100, goal=True))
+        self.assertIn('no social progress', st.check(quiet, 200, goal=True)['ALERT'])
+        hunting = {'tarin': [sample(5), {'type': 'kill', 't': 200}], 'nilo': [sample(6), sample(150, x=12)]}
+        self.assertIsNone(st.check(hunting, 300, goal=False))
+        self.assertIn('nilo', st.check(hunting, 400, goal=False)['ALERT'])
+
     def test_hold_stats(self):
-        ev = [{'type': 'kill', 't': 1}, {'type': 'kill', 't': 2}, {'type': 'sample', 'map': 'prt_fild08', 't': 3}]
-        self.assertEqual(r3_pair.hold_stats({'tarin': ev}, 600)['tarin'],
-                         {'kills': 2, 'kills_per_h': 12.0, 'deaths': 0, 'party_changes': 0, 'map': 'prt_fild08'})
+        chat = lambda t, who='Nilo': {'type': 'chat', 'channel': 'public', 'speaker': who, 't': t}
+        say = lambda t: {'type': 'act_done', 'action': 'say', 'channel': 'public', 't': t}
+        party = lambda t, online: {'type': 'party_state', 'joined': True, 'online': online, 't': t}
+        ev = [{'type': 'kill', 't': 1}, {'type': 'kill', 't': 2}, party(0, ['Nilo', 'Tarin']), chat(10), say(12), chat(14),
+              chat(500), say(503), chat(505, 'Visitor'), party(1000, ['Tarin']),
+              {'type': 'act_done', 'action': 'deal_receive', 'result': 'complete', 'item': 601, 't': 1100},
+              {'type': 'sample', 'map': 'prt_fild08', 't': 1200}]
+        h = r3_pair.hold_stats({'tarin': ev}, 600)['tarin']
+        self.assertEqual({k: h[k] for k in ('kills', 'kills_per_h', 'said', 'heard', 'conversations', 'longest_conversation',
+                                            'conversation_loop', 'party_s', 'map')},
+                         {'kills': 2, 'kills_per_h': 12.0, 'said': 2, 'heard': 3, 'conversations': 2,
+                          'longest_conversation': 3, 'conversation_loop': False, 'party_s': 1000, 'map': 'prt_fild08'})
+        self.assertEqual(h['deals'][0]['action'], 'deal_receive')
 
     def test_party_needs_both_bots_in_the_same_party_online(self):
         def state(members, online=None, party='Nilo group'):
