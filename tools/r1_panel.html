@@ -57,6 +57,17 @@ ul { list-style: none; margin: 0; padding: 0; }
   padding: 6px 14px; cursor: pointer; }
 .btn:hover { filter: brightness(1.1); }
 .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #fff8; }
+.acct-wrap { position: relative; }
+.acct-box { position: absolute; top: calc(100% + 6px); right: 0; z-index: 10; min-width: 260px; padding: 10px 12px;
+  background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px #0006;
+  display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; font-size: 13px; }
+.acct-box .k { color: var(--text-secondary); }
+.acct-box .v { font-family: ui-monospace, Consolas, monospace; filter: blur(5px); cursor: pointer; user-select: none;
+  transition: filter .15s; }
+.acct-box .v.shown { filter: none; user-select: text; }
+.acct-box button { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: transparent; color: inherit; cursor: pointer; }
+.acct-box .hint { grid-column: 1 / -1; opacity: .6; font-size: 12px; }
 .stats { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 12px; margin-bottom: 12px; align-items: start; }
 .share { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 6px 0 8px; background: var(--surface-1); }
 .share > div { height: 100%; }
@@ -83,6 +94,10 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
   <span class="muted" id="where"></span>
   <button class="btn" id="view" title="Abre una ventana que sigue al bot sobre el mapa del juego">Ver en el juego</button>
   <button class="btn" id="game" aria-pressed="false" title="Abre el cliente gráfico del juego: tu personaje observador (invisible para los bots) sigue al bot elegido. Inicias sesión tú.">Juego real</button>
+  <span class="acct-wrap">
+    <button class="btn" id="acct" aria-expanded="false" title="Datos de inicio de sesión del observador (Visitor)">Cuenta</button>
+    <div id="acct-box" class="acct-box" hidden></div>
+  </span>
   <select id="window" aria-label="Ventana de métricas" style="margin-left: 0">
     <option value="15">Últimos 15 min</option>
     <option value="60" selected>Última hora</option>
@@ -391,6 +406,28 @@ async function game(launch) {
   } catch (err) { btn.title = 'panel sin conexión'; }
   btn.setAttribute('aria-pressed', String(gameOn));
 }
+// "Cuenta": observer login behind a spoiler (blurred until clicked); fetched only on demand, never kept.
+$('acct').onclick = async () => {
+  const box = $('acct-box'), btn = $('acct');
+  if (!box.hidden) { box.hidden = true; box.replaceChildren(); btn.setAttribute('aria-expanded', 'false'); return; }
+  box.replaceChildren(); box.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  let r;
+  try { r = await (await fetch('/account')).json(); } catch (err) { r = {error: 'panel sin conexión'}; }
+  if (r.error) { box.textContent = r.error; return; }
+  for (const [label, key] of [['Usuario', 'username'], ['Contraseña', 'password'], ['Personaje', 'character']]) {
+    const k = document.createElement('span'); k.className = 'k'; k.textContent = label;
+    const v = document.createElement('span'); v.className = 'v'; v.textContent = r[key] || '–';
+    v.title = 'Clic para mostrar'; v.onclick = () => v.classList.toggle('shown');
+    const c = document.createElement('button'); c.textContent = 'Copiar';
+    c.onclick = async () => { try { await navigator.clipboard.writeText(r[key] || ''); c.textContent = 'Copiado'; }
+      catch (err) { c.textContent = 'Error'; } setTimeout(() => c.textContent = 'Copiar', 1500); };
+    box.append(k, v, c);
+  }
+  const h = document.createElement('span'); h.className = 'hint'; h.textContent = 'Clic en un valor para mostrarlo.';
+  box.append(h);
+};
+document.addEventListener('click', e => { if (!e.target.closest('.acct-wrap')) { $('acct-box').hidden = true;
+  $('acct-box').replaceChildren(); $('acct').setAttribute('aria-expanded', 'false'); } });
 $('game').onclick = () => { gameOn = true; localStorage.setItem('r1-game', '1'); game(true); };
 $('game').oncontextmenu = e => { e.preventDefault(); gameOn = false; localStorage.removeItem('r1-game');
   $('game').textContent = 'Juego real'; $('game').setAttribute('aria-pressed', 'false'); };

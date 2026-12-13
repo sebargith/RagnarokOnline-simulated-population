@@ -68,6 +68,16 @@ class Game(unittest.TestCase):
             self.assertEqual(g.client().name, 'Play-Observer.cmd')
             self.assertTrue(g.status()['autologin'])
 
+    def test_account_returns_only_login_fields(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            (runtime/'player-client').mkdir()
+            (runtime/'player-client/PLAYER_ACCOUNT.txt').write_text(
+                'Local account\nUsername: u1\nPassword: p:w\nCharacter: Visitor\nServer: M1 Local\n', encoding='utf-8')
+            g = RealGame(runtime, sql=lambda s: '', running=lambda: False, launch=lambda: None)
+            self.assertEqual(g.account(), {'username': 'u1', 'password': 'p:w', 'character': 'Visitor'})
+
 
 if __name__ == '__main__':
     unittest.main()

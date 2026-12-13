@@ -45,7 +45,8 @@ Panel de seguimiento en ventana propia (solo lectura; selector de bots, estadís
 la inicias tú con la cuenta del observador; dentro del juego `@observe Nilo` hace lo mismo. Clic
 derecho en el botón lo desactiva. Si existe `runtime/player-client/Play-Observer.cmd`, el botón lo
 abre en lugar de `Play-Local.cmd`. Probado el 2026-12-12: este cliente ignora `-t:<clave> <id>` en los
-cuatro órdenes probados (con `1rag1` y `1sak1`), así que el inicio de sesión sigue siendo manual. Instalación única (tabla `ragnarok.r1_observe` y NPC
+cuatro órdenes probados (con `1rag1` y `1sak1`), así que el inicio de sesión sigue siendo manual. El botón «Cuenta» muestra el usuario y la contraseña del observador
+(leídos al pulsar de `PLAYER_ACCOUNT.txt`), ocultos hasta hacer clic y con botón de copiar. Instalación única (tabla `ragnarok.r1_observe` y NPC
 `config/npc/r1-observer.txt`), después reiniciar el map-server sin bots conectados:
 
 ```powershell

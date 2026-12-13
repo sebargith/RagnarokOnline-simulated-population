@@ -304,6 +304,17 @@ class RealGame:
         self.sql(f"REPLACE INTO ragnarok.r1_observe (account_id, target) VALUES "
                  f"({int(self.config['account_id'])}, '{name}')")
 
+    def account(self):
+        """The observer's login, read on demand from the user's account file and only for the user's
+        panel: Username/Password/Character lines; nothing else of the file is returned."""
+        text = (self.runtime/self.config['account_file']).read_text(encoding='utf-8')
+        out = {}
+        for line in text.splitlines():
+            key, sep, value = line.partition(':')
+            if sep and key.strip() in ('Username', 'Password', 'Character'):
+                out[key.strip().lower()] = value.strip()
+        return out
+
     def status(self, bot=None, launch=False):
         out = {'observer': self.config['character']}
         try:
@@ -347,6 +358,16 @@ def handler(runtime, pages, labels, first_bot, seen=None, game=None):
                 self.send(json.dumps({'first': first_bot, 'bots': bots(runtime, stats)}))
             elif url.path == '/stats':
                 self.send(json.dumps(stats.get(bot, base)))
+            elif url.path == '/account':
+                # Only the panel page itself: same host, no cross-site request (DNS rebinding, other tabs).
+                host = self.headers.get('Host', '')
+                if (not game or host.split(':')[0] not in ('127.0.0.1', 'localhost')
+                        or self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin'):
+                    return self.send_error(403)
+                try:
+                    self.send(json.dumps(game.account()))
+                except OSError:
+                    self.send(json.dumps({'error': 'account file not found'}))
             elif url.path == '/game':
                 follow = query.get('follow', ['0'])[0] == '1'
                 self.send(json.dumps(game.status(bot if follow else None, query.get('launch', ['0'])[0] == '1')

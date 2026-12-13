@@ -5,5 +5,6 @@
   "client": "player-client/Play-Local.cmd",
   "client_exe": "2013-08-07aRagexe_patched.exe",
   "client_autologin": "player-client/Play-Observer.cmd",
-  "note_autologin": "Optional, written by the user (copy of Play-Observer.example.cmd with the observer ID and password). If present, «Juego real» opens it instead of Play-Local.cmd and the login screen is skipped. Never read or written by the agents."
+  "note_autologin": "Optional, written by the user (copy of Play-Observer.example.cmd with the observer ID and password). If present, «Juego real» opens it instead of Play-Local.cmd and the login screen is skipped. Never read or written by the agents.",
+  "account_file": "player-client/PLAYER_ACCOUNT.txt"
 }
