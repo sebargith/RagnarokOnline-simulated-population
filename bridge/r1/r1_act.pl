@@ -3,7 +3,8 @@
 # this plugin takes it by renaming it first, so a request written meanwhile is never lost.
 # Only a whitelist runs; S2 enables `say` alone:
 #   {"id": "...", "action": "say", "channel": "public"|"party"|"whisper", "to": "<name, whisper only>",
-#    "text": "<= 120 printable chars, never starting with @ or / (no commands)"}
+#    "text": "<= 120 printable chars, never starting with @ or / (no commands)",
+#    "near": "<optional name: send only if that player is in view within NEAR_MAX cells>"}
 # Each request leaves act_done or act_failed with its id. A hard backstop limits sending to
 # one message every MIN_GAP_S and MAX_PER_HOUR per hour, whatever the supervisor asks.
 package R1Act;
@@ -11,13 +12,14 @@ use strict;
 use warnings;
 use Time::HiRes qw(time);
 use JSON::PP ();
-use Globals qw($char $field $net $messageSender);
+use Globals qw($char $field $net $messageSender $playersList);
 use Plugins;
 use Network;
 use Misc ();
+use Utils ();
 use R1Log;
 
-use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 5, MAX_PER_HOUR => 30};
+use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 5, MAX_PER_HOUR => 30, NEAR_MAX => 9};
 my %CHANNEL = (public => 'c', party => 'p', whisper => 'pm');
 
 my $dir = R1Log::dir();
@@ -61,6 +63,12 @@ sub check {
         return 'whisper needs a name' unless $to =~ /^[^\x00-\x1f\x7f]{1,23}$/ && $to !~ /^\s|\s$/;
     }
     return 'party chat without a party' if $req->{channel} eq 'party' && !($char->{party} && $char->{party}{joined});
+    if (defined $req->{near}) {
+        # Public chat reaches only nearby players: a peer at the edge of the view would not hear it.
+        my ($peer) = grep { ($_->{name} // '') eq $req->{near} } ($playersList ? @{$playersList->getItems} : ());
+        return 'peer not in view' unless $peer;
+        return 'peer too far' if Utils::distance($char->{pos_to}, $peer->{pos_to}) > NEAR_MAX;
+    }
     @sent = grep { time - $_ < 3600 } @sent;
     return 'rate limit: too soon' if @sent && time - $sent[-1] < MIN_GAP_S;
     return 'rate limit: hourly cap' if @sent >= MAX_PER_HOUR;

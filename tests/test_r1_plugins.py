@@ -188,11 +188,15 @@ ACT_CHECK = r"""
 BEGIN { package Plugins; sub register {} sub addHooks { 1 } sub delHooks {} $INC{'Plugins.pm'} = 1; }
 package FakeNet; sub getState { Network::IN_GAME() }
 package FakeField; sub baseName { 'prt_fild08' }
+package FakeList; sub getItems { $_[0]{items} }
 package main;
 our @SENT;
 do $ENV{R1_ACT} or die "load: $@ $!";
 { no warnings 'redefine'; *Misc::sendMessage = sub { push @SENT, [@_[1..3]] }; }
-$Globals::net = bless {}, 'FakeNet'; $Globals::char = {}; $Globals::field = bless {}, 'FakeField';
+$Globals::net = bless {}, 'FakeNet'; $Globals::char = {pos_to => {x => 100, y => 100}};
+$Globals::field = bless {}, 'FakeField';
+$Globals::playersList = bless {items => [{name => 'Nilo', pos_to => {x => 108, y => 100}},
+                                         {name => 'Far', pos_to => {x => 113, y => 100}}]}, 'FakeList';
 my $t = 1000; { no warnings 'redefine'; *R1Act::time = sub { $t }; }
 my @requests = (
   '{"id":"a","action":"say","channel":"public","text":"Hi Nilo!"}',
@@ -204,10 +208,13 @@ my @requests = (
   '{"id":"g","action":"say","channel":"whisper","to":"Nilo","text":"' . ('x' x 121) . '"}',
   'not json',
   '{"id":"h","action":"say","channel":"whisper","to":"Nilo","text":"psst"}',
+  '{"id":"i","action":"say","channel":"public","near":"Gone","text":"Hi Gone!"}',
+  '{"id":"j","action":"say","channel":"public","near":"Far","text":"Hi Far!"}',
+  '{"id":"k","action":"say","channel":"public","near":"Nilo","text":"Hi again!"}',
 );
 for my $r (@requests) {
   open(my $fh, '>', "$ENV{R1_OBSERVER_DIR}/act.request") or die; print $fh $r; close $fh;
-  $t += ($r =~ /"id":"h"/ ? 10 : 2);
+  $t += ($r =~ /"id":"[hk]"/ ? 10 : 2);
   R1Act::tick();
 }
 print join('|', map { join(',', map { $_ // '' } @$_) } @SENT), "\n";
@@ -222,7 +229,7 @@ class Act(unittest.TestCase):
             r = subprocess.run([exe, f'-I{OPENKORE/"src"}', f'-I{OPENKORE/"src/deps"}', f'-I{ROOT/"bridge/lib"}',
                                 '-e', ACT_CHECK], capture_output=True, text=True, timeout=60, env=env)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertEqual(r.stdout.strip(), 'c,Hi Nilo!,|pm,psst,Nilo')
+            self.assertEqual(r.stdout.strip(), 'c,Hi Nilo!,|pm,psst,Nilo|c,Hi again!,')
             events = [json.loads(line) for line in (Path(temp)/'events.jsonl').read_bytes().decode('utf-8').splitlines()]
         got = [(e['type'], e['id'], e.get('error', '')) for e in events]
         self.assertEqual(got, [
@@ -230,4 +237,5 @@ class Act(unittest.TestCase):
             ('act_failed', 'c', 'commands are not allowed'), ('act_failed', 'd', 'action not allowed'),
             ('act_failed', 'e', 'party chat without a party'), ('act_failed', 'f', 'whisper needs a name'),
             ('act_failed', 'g', 'text too long'), ('act_failed', 'unknown', 'malformed request'),
-            ('act_done', 'h', '')])
+            ('act_done', 'h', ''), ('act_failed', 'i', 'peer not in view'), ('act_failed', 'j', 'peer too far'),
+            ('act_done', 'k', '')])

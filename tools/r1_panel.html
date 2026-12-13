@@ -305,14 +305,15 @@ function render() {
   $('kph').textContent = span > 60 ? fmt(kills * 3600 / span) : '–';
   $('xph').textContent = span > 60 ? fmt(xp * 3600 / span) : '–';
   $('deaths').textContent = fmt(events.filter(e => e.type === 'died' && e.t >= since).length);
-  const shown = events.filter(e => SHOWN.has(e.type)).slice(-80).reverse();
+  const shown = events.filter(e => SHOWN.has(e.type) && !(e.type === 'act_failed' && /^peer /.test(e.error || ''))).slice(-80).reverse();
   $('log').replaceChildren(...shown.map(e => {
     const el = document.createElement('li');
     const t = document.createElement('time'); t.textContent = hhmm(e.t).slice(0, 5);
     const d = document.createElement('span'); d.textContent = describe(e);
     el.append(t, d); return el;
   }));
-  const social = events.filter(e => SOCIAL.has(e.type));
+  // A greeting waiting for the peer to come close enough (r1_act 'peer ...') is routine, not news.
+  const social = events.filter(e => SOCIAL.has(e.type) && !(e.type === 'act_failed' && /^peer /.test(e.error || '')));
   $('social').replaceChildren(...(social.length ? social.slice(-40).reverse().map(e => {
     const el = document.createElement('li');
     const t = document.createElement('time'); t.textContent = hhmm(e.t).slice(0, 5);
