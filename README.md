@@ -33,10 +33,21 @@ Desde `D:\Ragnarok Agents\m4-continuous`, un supervisor por personaje (`tarin`: 
 ```
 
 Otros subcomandos: `prepare`, `start`, `watch`, `stop`, `report`, `first-job`, `class-refit` (`--help` los describe).
-Panel de seguimiento en ventana propia (solo lectura; selector de bots, estadísticas y «Ver en el juego»):
+Panel de seguimiento en ventana propia (solo lectura; selector de bots, estadísticas, «Ver en el juego» y «Juego real»):
 
 ```powershell
 & .\tools\r1-panel.cmd nilo
+```
+
+«Juego real» abre el cliente gráfico (`runtime/player-client`) y hace que el personaje observador
+`Visitor` (cuenta 2000020, `config/r1-observer.json`) siga al bot elegido en el panel: oculto con
+`@hide`, sigue con `@follow` también entre mapas y cambia de bot al cambiar el selector. La sesión
+la inicias tú con la cuenta del observador; dentro del juego `@observe Nilo` hace lo mismo. Clic
+derecho en el botón lo desactiva. Instalación única (tabla `ragnarok.r1_observe` y NPC
+`config/npc/r1-observer.txt`), después reiniciar el map-server sin bots conectados:
+
+```powershell
+& ..\.venv\Scripts\python.exe scripts/install_observer.py
 ```
 
 Tests (`RA_SLOW=1` añade la regeneración lenta de zonas a pie):

@@ -29,11 +29,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:  # run as a script: make scripts.* and agent.* importable
+    sys.path.insert(0, str(ROOT))
 DIRS = {'tarin': 'r1', 'nilo': 'r1-nilo'}  # scripts/run_r1.py CHARACTERS
 FIRST_BYTES = 3 * 2**20  # first load: at most the tail of the file
 CHUNK_BYTES = 2**20      # each poll: at most this much new text
@@ -264,7 +267,54 @@ def live(base):
     return {}
 
 
-def handler(runtime, pages, labels, first_bot, seen=None):
+class RealGame:
+    """The graphical observer (config/r1-observer.json, config/npc/r1-observer.txt): which bot the
+    observer account follows, and the user's game client. The user logs in; nothing here does."""
+    def __init__(self, runtime, sql=None, running=None, launch=None):
+        self.runtime = runtime
+        self.config = json.loads((ROOT/'config/r1-observer.json').read_text(encoding='utf-8'))
+        if sql is None:
+            from scripts.install_observer import sql
+        self.sql = sql
+        self.running = running or self._running
+        self.launch = launch or self._launch
+
+    def _running(self):
+        out = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {self.config["client_exe"]}', '/NH'],
+                             capture_output=True, text=True, timeout=10).stdout
+        return self.config['client_exe'].lower() in out.lower()
+
+    def _launch(self):
+        cmd = self.runtime/self.config['client']
+        subprocess.Popen(['cmd', '/c', str(cmd)], cwd=str(cmd.parent),
+                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+    def target(self):
+        rows = self.sql(f'SELECT target FROM ragnarok.r1_observe WHERE account_id = {int(self.config["account_id"])}')
+        return rows.strip() or None
+
+    def follow(self, name):
+        if name not in {b.title() for b in DIRS}:  # only known bot names reach SQL
+            raise ValueError('unknown bot')
+        self.sql(f"REPLACE INTO ragnarok.r1_observe (account_id, target) VALUES "
+                 f"({int(self.config['account_id'])}, '{name}')")
+
+    def status(self, bot=None, launch=False):
+        out = {'observer': self.config['character']}
+        try:
+            if bot:
+                self.follow(bot.title())
+            out['target'] = self.target()
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            out['error'] = f'{type(error).__name__}: {error}'.splitlines()[0][:200]
+        out['client_running'] = self.running()
+        if launch and not out['client_running'] and 'error' not in out:
+            self.launch()
+            out['launched'] = True
+        return out
+
+
+def handler(runtime, pages, labels, first_bot, seen=None, game=None):
     stats = Stats()
     class Panel(BaseHTTPRequestHandler):
         def send(self, body, kind='application/json'):
@@ -291,6 +341,10 @@ def handler(runtime, pages, labels, first_bot, seen=None):
                 self.send(json.dumps({'first': first_bot, 'bots': bots(runtime, stats)}))
             elif url.path == '/stats':
                 self.send(json.dumps(stats.get(bot, base)))
+            elif url.path == '/game':
+                follow = query.get('follow', ['0'])[0] == '1'
+                self.send(json.dumps(game.status(bot if follow else None, query.get('launch', ['0'])[0] == '1')
+                                     if game else {'error': 'observer unavailable'}))
             elif url.path == '/live':
                 self.send(json.dumps(live(base)))
             elif url.path == '/field':
@@ -343,7 +397,11 @@ def main():
     pages = {'/': (ROOT/'tools/r1_panel.html').read_text(encoding='utf-8'),
              '/view': (ROOT/'tools/r1_view.html').read_text(encoding='utf-8')}
     port, seen = (0, [None]) if args.window else (args.port, None)
-    server = ThreadingHTTPServer(('127.0.0.1', port), handler(runtime, pages, names(), args.character, seen))
+    try:
+        game = RealGame(runtime)
+    except (OSError, ValueError):
+        game = None
+    server = ThreadingHTTPServer(('127.0.0.1', port), handler(runtime, pages, names(), args.character, seen, game))
     url = f'http://127.0.0.1:{server.server_address[1]}/'
     if args.window:
         threading.Thread(target=server.serve_forever, daemon=True).start()

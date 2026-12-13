@@ -56,6 +56,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .btn { font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px;
   padding: 6px 14px; cursor: pointer; }
 .btn:hover { filter: brightness(1.1); }
+.btn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #fff8; }
 .stats { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 12px; margin-bottom: 12px; align-items: start; }
 .share { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 6px 0 8px; background: var(--surface-1); }
 .share > div { height: 100%; }
@@ -81,6 +82,7 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
   <span class="pill" id="status"><span class="dot"></span><span>conectando…</span></span>
   <span class="muted" id="where"></span>
   <button class="btn" id="view" title="Abre una ventana que sigue al bot sobre el mapa del juego">Ver en el juego</button>
+  <button class="btn" id="game" aria-pressed="false" title="Abre el cliente gráfico del juego: tu personaje observador (invisible para los bots) sigue al bot elegido. Inicias sesión tú.">Juego real</button>
   <select id="window" aria-label="Ventana de métricas" style="margin-left: 0">
     <option value="15">Últimos 15 min</option>
     <option value="60" selected>Última hora</option>
@@ -374,7 +376,24 @@ function selectBot(b, broadcast) {
   history.replaceState(null, '', `?bot=${b}`);
   if (broadcast && channel) channel.postMessage({bot: b});
   renderBots(); renderStats(); render(); fetchState(); pollStats();
+  if (gameOn) game(false);
 }
+// "Juego real": the observer character in the user's own client follows the selected bot.
+let gameOn = localStorage.getItem('r1-game') === '1';
+async function game(launch) {
+  const btn = $('game');
+  try {
+    const r = await (await fetch(`/game?bot=${bot}&follow=1&launch=${launch ? 1 : 0}`)).json();
+    btn.title = r.error ? `Observador no disponible: ${r.error}`
+      : `${r.observer} sigue a ${r.target || '–'}` + (r.launched ? ' · cliente abierto: inicia sesión con la cuenta del observador'
+        : r.client_running ? ' · cliente abierto' : ' · cliente cerrado (pulsa para abrirlo)');
+    btn.textContent = r.error ? 'Juego real ⚠' : `Juego real · ${r.target || '–'}`;
+  } catch (err) { btn.title = 'panel sin conexión'; }
+  btn.setAttribute('aria-pressed', String(gameOn));
+}
+$('game').onclick = () => { gameOn = true; localStorage.setItem('r1-game', '1'); game(true); };
+$('game').oncontextmenu = e => { e.preventDefault(); gameOn = false; localStorage.removeItem('r1-game');
+  $('game').textContent = 'Juego real'; $('game').setAttribute('aria-pressed', 'false'); };
 if (channel) channel.onmessage = e => e.data && e.data.bot && selectBot(e.data.bot, false);
 
 $('view').onclick = () => window.open(`/view?bot=${bot}`, `r1view`, 'popup,width=1180,height=800');

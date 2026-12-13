@@ -1,5 +1,5 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-12 por Claude (lote E de la auditoría: documentación).
+Actualizado: 2026-12-12 por Claude (S0: compuerta de inferencia compartida; botón «Juego real»).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con economía E5.
@@ -8,8 +8,14 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - Camino vigente R1/R2: OpenKore `--ai=auto`, política declarativa, supervisor run_r1.py por personaje
   (tarin: runtime/r1, 8772; nilo: runtime/r1-nilo, 8773). Clientes detenidos.
 - Tarin y Nilo son Swordman. Nilo: Base 15, Blade/Guard/Suit/Sandals, último mapa moc_fild01.
-- Lotes A–C y E aplicados; suite 359 OK.
+- Lotes A–C y E aplicados; suite 212 OK tras el lote D.
 - Panel: tools/r1-panel.cmd (Edge --app): selector de bots, estadísticas de sesión, vista «en el juego» (r1_live).
+- S0: inference/shared_gate.py (cuota Groq diaria y enfriamiento comunes; un modelo local a la vez entre procesos).
+  Prueba de dos bots a la vez: ambas decisiones Groq servidas (2939 tokens en la compuerta); cortada a ~8 min
+  por el usuario, sin resumen final.
+- Botón «Juego real»: tabla ragnarok.r1_observe y NPC npc/custom/r1-observer.txt instalados; map-server
+  reiniciado (forzado: no atiende la señal de cierre; sin nadie conectado). Visitor oculto sigue al bot del panel.
+  El inicio de sesión gráfico lo hace el usuario; camino gráfico completo aún sin verificar.
 ## Decisiones vigentes
 - Tanda ≥ 4 h aparcada por el usuario; no bloquear R3 con más grind individual.
 - Sin premios, spawns ni GM para los bots; identidades, memorias y observaciones aisladas.

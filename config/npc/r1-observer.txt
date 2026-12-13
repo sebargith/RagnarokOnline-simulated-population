@@ -1,0 +1,56 @@
+//===== R1 observer =========================================
+// Lets the user watch the bots in the graphical client with the observer account
+// (__OBSERVER_ACCOUNT__, character Visitor). On login that character is hidden
+// (@hide: no other client, bot or player, receives it) and follows the character named
+// in ragnarok.r1_observe, which the R1 panel sets, or the one given with
+// "@observe <name>". rAthena's own follow walks behind the target and teleports to
+// its map when it changes map. The bots gain nothing and cannot perceive the observer.
+// Installed by scripts/install_observer.py; changes need a map-server restart.
+//============================================================
+-	script	R1Observer	-1,{
+OnInit:
+	.observer = __OBSERVER_ACCOUNT__;
+	bindatcmd "observe", strnpcinfo(3) + "::OnCommand", 0, 99;
+	end;
+
+OnCommand:
+	if (getcharid(3) != .observer) {
+		dispbottom "@observe is only for the observer account.";
+		end;
+	}
+	.@name$ = implode(.@atcmd_parameters$, " ");
+	if (.@name$ == "") {
+		dispbottom "Usage: @observe <character name>";
+		end;
+	}
+	query_sql "REPLACE INTO `r1_observe` (`account_id`, `target`) VALUES (" + .observer + ", '" + escape_sql(.@name$) + "')";
+	dispbottom "Observer: following " + .@name$ + ".";
+	end;
+
+OnPCLoginEvent:
+	if (getcharid(3) != .observer)
+		end;
+	@r1_target$ = "";
+	addtimer 1000, strnpcinfo(3) + "::OnFollow";
+	end;
+
+OnFollow:
+	if (!checkoption(Option_Invisible))
+		atcommand "@hide";
+	.@target$ = "";
+	query_sql "SELECT `target` FROM `r1_observe` WHERE `account_id` = " + .observer, .@target$;
+	if (.@target$ != "" && getcharid(3, .@target$) > 0) {
+		// @follow toggles: issue it only when the target changes or comes back online.
+		if (@r1_target$ != .@target$) {
+			atcommand "@follow " + .@target$;
+			@r1_target$ = .@target$;
+			dispbottom "Observer: following " + .@target$ + ".";
+		}
+	} else if (@r1_target$ != "") {
+		@r1_target$ = "";  // target offline: rAthena already stopped following
+		if (.@target$ != "")
+			dispbottom "Observer: " + .@target$ + " is not in game; waiting.";
+	}
+	addtimer 2000, strnpcinfo(3) + "::OnFollow";
+	end;
+}

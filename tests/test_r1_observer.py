@@ -1,0 +1,61 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts import install_observer
+from scripts.r1_panel import RealGame
+
+
+class Install(unittest.TestCase):
+    def test_render_fills_account(self):
+        text = install_observer.render(2000020).decode('utf-8')
+        self.assertNotIn('__OBSERVER_ACCOUNT__', text)
+        self.assertIn('.observer = 2000020;', text)
+
+    def test_stage_is_idempotent_and_refuses_other_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'npc/custom').mkdir(parents=True)
+            (root/'npc/scripts_custom.conf').write_bytes(b'npc: npc/custom/a.txt\r\n')
+            install_observer.stage(root, b'script')
+            install_observer.stage(root, b'script')
+            conf = (root/'npc/scripts_custom.conf').read_bytes()
+            self.assertEqual(conf.count(install_observer.ENTRY), 1)
+            self.assertTrue(conf.endswith(install_observer.ENTRY + b'\r\n'))
+            with self.assertRaises(RuntimeError):
+                install_observer.stage(root, b'other')
+
+
+class Game(unittest.TestCase):
+    def game(self, running=False):
+        self.calls, self.launched, self.rows = [], [], ''
+        def sql(statement):
+            self.calls.append(statement)
+            if statement.startswith('REPLACE'):
+                self.rows = statement.split("'")[1]
+            return self.rows + '\n'
+        return RealGame(Path('.'), sql=sql, running=lambda: running, launch=lambda: self.launched.append(1))
+
+    def test_follow_writes_target_and_launches_once(self):
+        g = self.game()
+        r = g.status('nilo', launch=True)
+        self.assertEqual(r['target'], 'Nilo')
+        self.assertTrue(r['launched'])
+        self.assertIn("(2000020, 'Nilo')", self.calls[0])
+
+    def test_running_client_is_not_relaunched(self):
+        g = self.game(running=True)
+        r = g.status('tarin', launch=True)
+        self.assertNotIn('launched', r)
+        self.assertEqual(self.launched, [])
+
+    def test_unknown_bot_never_reaches_sql(self):
+        g = self.game()
+        r = g.status("x'); DROP TABLE login; --", launch=True)
+        self.assertIn('error', r)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.launched, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

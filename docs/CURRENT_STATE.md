@@ -21,6 +21,8 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
 - **Modelos:** planner Groq `gpt-oss-120b` con respaldo Gemma 4 12B local; solo elige campo entre opciones validadas.
 - **Panel:** `tools/r1-panel.cmd [nilo|tarin]`, ventana propia que solo lee: selector de bots, estadísticas de la
   sesión y botón «Ver en el juego» (mapa real con el bot, su ruta, monstruos, jugadores y NPC; plugin `r1_live`).
+  Botón «Juego real»: el observador `Visitor` en el cliente gráfico sigue al bot elegido (NPC
+  `r1-observer`, `@hide` + `@follow`); el inicio de sesión gráfico lo hace el usuario.
 - **Servicios:** rAthena y MariaDB arrancados el 2026-12-12 con `scripts/m1.py start` de la **raíz**
   (el `m1.py` de este checkout busca `vendor/` aquí; ver auditoría O1). Verificar antes de usar.
 - **Retirado** (lote D, 2026-12-12): el Python de P2/P5, demos M1–M4 y P4 se borró (en Git hasta bba4b7b; ver
