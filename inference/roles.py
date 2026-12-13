@@ -178,9 +178,20 @@ class RoleService:
             service.close()
 
 
-def build_role(role, doc=None, environ=None):
+def shared_gate(doc):
+    """The machine-wide gate of config/model-roles.json "shared_gate", or None without one."""
+    spec = doc.get('shared_gate')
+    if not spec:
+        return None
+    from inference.shared_gate import SharedGate
+    return SharedGate(RUNTIME/spec['path'], spec['cloud_daily_tokens'], spec.get('cloud_cooldown_s', 300),
+                      spec.get('local_wait_s', 150))
+
+
+def build_role(role, doc=None, environ=None, gate=None):
     doc = doc or load_roles()
     spec = doc['roles'][role]
+    gate = gate or shared_gate(doc)
     built = {}
 
     def make(name):
@@ -189,6 +200,9 @@ def build_role(role, doc=None, environ=None):
         if name not in built:
             try:
                 config, model, transport = candidate(doc, name, environ)
+                if gate is not None:
+                    local = doc['candidates'][name]['provider'] == 'ollama'
+                    transport = gate.local(transport) if local else gate.cloud(transport)
                 built[name] = (name, BoundedInference(config, model, transport))
             except KeyUnavailable as error:
                 built[name] = (name, None, str(error))

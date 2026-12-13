@@ -53,6 +53,10 @@
       "options": {"temperature": 0.2, "max_completion_tokens": 4096, "reasoning_effort": "medium"}
     }
   },
+  "shared_gate": {
+    "note": "R3 S0: limits shared by every supervisor process (inference/shared_gate.py). Groq's free tier for gpt-oss-120b allows about 200k tokens per day; 180k leaves a margin.",
+    "path": "shared/inference.sqlite", "cloud_daily_tokens": 180000, "cloud_cooldown_s": 300, "local_wait_s": 150
+  },
   "cloud_limits": {
     "concurrency": 1, "max_waiting": 4, "retries": 0,
     "service_timeout_s": 45, "cold_service_timeout_s": 60,

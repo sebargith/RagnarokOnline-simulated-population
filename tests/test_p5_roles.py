@@ -28,9 +28,11 @@ def reply(content=GOAL, finish='stop', status=200, extra=b''):
 
 
 def isolated():
-    """Roles config that ignores the user's real key file."""
+    """Roles config that ignores the user's real key file and the machine-wide shared gate
+    (a simulated 429 must not cool down the real supervisors)."""
     doc = load_roles()
     doc['key_file'] = None
+    doc.pop('shared_gate', None)
     return doc
 
 

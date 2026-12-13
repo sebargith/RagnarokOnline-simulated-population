@@ -45,7 +45,10 @@ run_r1.py (supervisor, 1 por personaje) ──reload──▶ OpenKore auto + pl
 ## Modelos
 
 `inference/roles.py` (`RoleService`): planner Groq `gpt-oss-120b`, respaldo Gemma 4 12B local en Ollama.
-Si ambos rechazan, se usa la política local determinista. Coste ≈ 1 k tokens por decisión de campo.
+Si ambos rechazan, se usa la política local determinista. Coste ≈ 1,5 k tokens por decisión de campo.
+Todos los supervisores comparten `inference/shared_gate.py` (`runtime/shared/inference.sqlite`, configurado en
+`config/model-roles.json` → `shared_gate`): presupuesto diario de tokens de Groq (180 k), enfriamiento común tras un
+429, y un solo pedido a la vez al modelo local entre procesos. Un rechazo cae al respaldo como un fallo normal.
 El Qwen 9B de las demos M3/M4 ya no está en el camino principal.
 
 ## Código retirado (lote D, 2026-12-12)
