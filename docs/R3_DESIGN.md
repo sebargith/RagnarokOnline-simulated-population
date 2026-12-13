@@ -67,11 +67,19 @@ hace imposible la conversación entre bots. Se conserva su regla de aislamiento.
 |---|---|---|
 | S0 ✅ | Borrar el código congelado (lote D), quitar el estado global `WHO` de `run_r1.py` y el límite de inferencia compartido | Suite; dos supervisores a la vez 10 min sin interferencia. **Hecho 2026-12-12:** lote D (3b4fee4, 34bf0a5), `shared_gate` (e1c12cc); Tarin y Nilo 35 min juntos sin muertes, desconexiones ni inesperados. `WHO` se mantiene: se fija una vez por proceso y cada bot tiene su supervisor, así que no interfiere |
 | S1 ✅ | `r1_social` + panel | Dos bots en el mismo campo: cada uno registra al otro (`seen`) y el chat de prueba. **2026-12-13:** `seen` verificado en vivo (15 min en prt_fild08: cada bot registró al otro en el mismo segundo, con nivel y clase correctos; tarjeta «Social» del panel). Chat verificado el mismo día: Tarin registró un susurro y un mensaje público de Visitor. **Hallazgo:** con `@hide` el chat público del observador sí llega a los bots; desde S2 el controlador social ignora a la cuenta observadora (`config/r1-observer.json`) en todos los canales |
-| S2 | `r1_act say` con límites; saludo con plantilla (sin LLM) | Se saludan una vez; ningún bucle |
+| S2 ✅ | `r1_act say` con límites; saludo con plantilla (sin LLM) | Se saludan una vez; ningún bucle. **2026-12-13:** con `scripts/r3_pair.py --goal greeted` cada bot oyó el saludo del otro en 32 s (uno por bot, sin respuestas). Hallazgo previo: un saludo al borde de la vista (13–16 casillas) no llega; `r1_act` exige ≤ 9 casillas y el controlador reintenta mientras el otro siga a la vista |
 | S3 | Diálogo con Gemma y memoria de relaciones | 15 min: conversaciones cerradas por el controlador, ≤ 6 turnos |
 | S4 | Grupo: invitar/aceptar, cazar el mismo campo | 20 min en grupo; kills/h de cada uno ≥ 70 % de su base en solitario |
 | S5 | Necesidad + trato conciliado | Al menos un trato útil confirmado por el servidor |
 | S6 | Prueba de aceptación | Abajo |
+
+## Cómo se prueba cada paso
+
+`scripts/r3_pair.py --runtime <runtime> --goal <objetivo> --meet <mapa:x:y[:radio]> --max-seconds N` pone a los dos
+bots en un punto de encuentro (`runtime/shared/meet.json`: cazan solo dentro de esa caja del campo, con el mecanismo
+nativo `lockMap_x/y` + `lockMap_randX/Y`), para en cuanto se observa el objetivo o al tope de tiempo, limpia el punto
+y guarda un informe con la línea de tiempo social de ambos. Objetivos: `greeted` (S2); se añade uno por paso
+(`conversation`, `party`, `deal`). Sin planner durante la prueba (`--no-inference`).
 
 ## Aceptación (se fija aquí, antes de la prueba final)
 

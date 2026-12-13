@@ -139,11 +139,13 @@ def record_death(danger, name, level, t):
     return {**danger, name: entry}
 
 
-def translate(policy, tables, danger=None, goto=None):
+def translate(policy, tables, danger=None, goto=None, meet=None):
     """Rules -> {config, blocks, mon, items, weights, gaps, mapping}. tables: monsters, fields,
     builds, equipment, summoners, shops. danger: maps where the character died (danger.json).
     goto (map, x, y): go there with OpenKore's own lockMap route and stay, fighting only
-    back (the approach to the Job Changer); the hunt rules stay as they are."""
+    back (the approach to the Job Changer); the hunt rules stay as they are.
+    meet {map, x, y, radius}: test meeting point (scripts/r3_pair.py): hunt as usual but only
+    inside that box of the hunt field, so two bots stay within sight of each other."""
     monsters, fields = tables['monsters'], tables['fields']['fields']
     me = me_of(policy['character'], tables['equipment'])
     exp_min = max([r.get('requires', {}).get('base_exp_at_least', 0) for r in policy['rules']])
@@ -278,6 +280,13 @@ def translate(policy, tables, danger=None, goto=None):
         raise ValueError(f'hunt field {lock} is hostile: {sorted(hostile(fields[lock], monsters, kinds))}')
     if not goto and lock in active_danger(danger, policy['character']['level']['base']):
         raise ValueError(f'hunt field {lock} is dangerous: died there')
+    if meet and not goto:
+        if meet['map'] != lock:
+            raise ValueError(f"meeting point {meet['map']} is not the hunt field {lock}")
+        r = str(int(meet['radius']))
+        config.update(lockMap_x=str(int(meet['x'])), lockMap_y=str(int(meet['y'])), lockMap_randX=r, lockMap_randY=r,
+                      route_randomWalk='0')
+        mapping['meet'] = [f"lockMap {meet['map']} {meet['x']} {meet['y']} +-{r}"]
     if goto:
         config.update(lockMap=goto[0], lockMap_x=str(goto[1]), lockMap_y=str(goto[2]), lockMap_randX='2',
                       lockMap_randY='2', route_randomWalk='0', attackAuto='1')

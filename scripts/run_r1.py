@@ -129,10 +129,60 @@ def with_field(policy, field):
 
 
 def applied_policy(runtime, policy_path=None):
-    """effective_policy with the field of field.json: what prepare generates from."""
+    """effective_policy with the field of field.json, or of an active test meeting point:
+    what prepare generates from."""
     policy = effective_policy(runtime, policy_path)
-    field = load(paths(runtime)['field'], {}).get('field_id')
+    meet = active_meet(runtime)
+    field = meet['map'] if meet else load(paths(runtime)['field'], {}).get('field_id')
     return with_field(policy, field) if field else policy
+
+
+def meet_path(runtime):
+    return runtime.resolve()/'shared/meet.json'
+
+
+def active_meet(runtime):
+    """The test meeting point shared by every bot (scripts/r3_pair.py), until it expires."""
+    meet = load(meet_path(runtime), None)
+    return meet if meet and meet.get('until', 0) > time.time() else None
+
+
+def walkable_share(name, x, y, radius):
+    """Share of walkable cells in the box (OpenKore .fld2: bit 1 = walkable), or None without the map."""
+    import gzip
+    base = ROOT.parent/'vendor/openkore/fields'
+    for path in (base/f'{name}.fld2.gz', base/f'{name}.fld2'):
+        if path.exists():
+            raw = path.read_bytes()
+            raw = gzip.decompress(raw) if path.suffix == '.gz' else raw
+            w, h = int.from_bytes(raw[0:2], 'little'), int.from_bytes(raw[2:4], 'little')
+            cells = [raw[4 + cy * w + cx] & 1 for cy in range(max(0, y - radius), min(h, y + radius + 1))
+                     for cx in range(max(0, x - radius), min(w, x + radius + 1))]
+            return sum(cells) / len(cells) if cells else 0.0
+    return None
+
+
+def set_meet(runtime, spec, seconds):
+    """Write (spec 'map:x:y[:radius]') or clear (spec None) the shared test meeting point."""
+    path = meet_path(runtime)
+    if spec is None:
+        path.unlink(missing_ok=True)
+        return None
+    parts = spec.split(':')
+    if len(parts) not in (3, 4):
+        raise ValueError('meeting point: map:x:y[:radius]')
+    meet = {'map': parts[0], 'x': int(parts[1]), 'y': int(parts[2]), 'radius': int(parts[3]) if len(parts) == 4 else 5}
+    if meet['map'] not in build_r1_profile.load_tables()['fields']['fields']:
+        raise ValueError(f"meeting point: unknown field {meet['map']}")
+    if not 2 <= meet['radius'] <= 10:
+        raise ValueError('meeting point: radius 2..10 (public chat reaches about 9 cells)')
+    share = walkable_share(meet['map'], meet['x'], meet['y'], meet['radius'])
+    if share is None or share < 0.6:
+        raise ValueError(f'meeting point: box mostly unwalkable ({share})')
+    meet.update(until=time.time() + seconds, walkable=round(share, 2))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    m1.write(path, json.dumps(meet, indent=1))
+    return meet
 
 
 def bind(runtime):
@@ -151,7 +201,8 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
         raise ValueError(f'policy is for {policy["identity"]}, not {NAME}')
     if character:
         policy['character'] = character
-    result = build_r1_profile.translate(policy, build_r1_profile.load_tables(), load(p['danger'], {}), goto)
+    result = build_r1_profile.translate(policy, build_r1_profile.load_tables(), load(p['danger'], {}), goto,
+                                        active_meet(runtime))
     p['base'].mkdir(parents=True, exist_ok=True)
     m1.write(p['effective'], json.dumps(policy, indent=1, ensure_ascii=False))
     if result.get('gear'):  # docs/PROGRESSION_ECONOMY.md E2: every gear decision with its facts

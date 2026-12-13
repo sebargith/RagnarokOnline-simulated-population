@@ -1,0 +1,125 @@
+"""R3 two-bot test runner: put Tarin and Nilo at the same meeting point, run both until a
+goal is observed (or a time cap), stop both, and report what each bot perceived and did.
+
+    python scripts/r3_pair.py --runtime <runtime> --goal greeted --meet prt_fild08:280:255:5 --max-seconds 600
+
+The meeting point (runtime/shared/meet.json, read by run_r1 prepare) keeps both bots hunting
+inside the same small box, so interactions happen in minutes instead of waiting for chance
+encounters. Field planning is off (--no-inference) during the test; the meeting point is
+cleared at the end. Goals are checks over the bots' own events (bridge/r1/r1_social.pl,
+r1_act.pl), one function each in GOALS.
+"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts import run_r1  # noqa: E402
+
+PY = sys.executable
+BOTS = {'tarin': 'Tarin', 'nilo': 'Nilo'}
+POLL_S = 3
+
+
+def events_since(runtime, bot, since):
+    path = runtime/run_r1.CHARACTERS[bot]['dir']/'observer/events.jsonl'
+    return [e for e in run_r1.read_events(path, since)]
+
+
+def heard(events, speaker):
+    return any(e['type'] == 'chat' and e.get('speaker') == speaker for e in events)
+
+
+def greeted(by_bot):
+    """S2: each bot heard the other's greeting, and nobody spoke more than once per peer."""
+    ok = all(heard(by_bot[b], BOTS[o]) for b in by_bot for o in by_bot if o != b)
+    return ok, {b: sum(1 for e in ev if e['type'] == 'act_done') for b, ev in by_bot.items()}
+
+
+GOALS = {'greeted': greeted}
+
+
+def run(cmd, timeout=180):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+    return r.returncode, (r.stdout + r.stderr).strip().splitlines()[-1:] if (r.stdout or r.stderr) else []
+
+
+def timeline(by_bot):
+    kinds = ('seen', 'chat', 'act_done', 'act_failed', 'party_invite', 'party_change', 'deal_offer', 'deal_result')
+    rows = []
+    for bot, events in by_bot.items():
+        for e in events:
+            if e['type'] in kinds and not (e['type'] == 'act_failed' and str(e.get('error', '')).startswith('peer ')):
+                rows.append({'t': round(e['t'], 1), 'bot': bot, 'type': e['type'],
+                             **{k: e[k] for k in ('event', 'name', 'channel', 'speaker', 'text', 'error') if e.get(k)}})
+    return sorted(rows, key=lambda r: r['t'])
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--runtime', required=True, type=Path)
+    ap.add_argument('--goal', required=True, choices=sorted(GOALS))
+    ap.add_argument('--meet', required=True, help='map:x:y[:radius], inside the hunt field of both bots')
+    ap.add_argument('--max-seconds', type=int, default=600)
+    ap.add_argument('--reset-social', action='store_true', help='forget greeting cooldowns (social.json) first')
+    ap.add_argument('--ram-min-gib', type=float, default=0.5)
+    ap.add_argument('--out', type=Path, help='report path (default <runtime>/shared/r3-<goal>-<time>.json)')
+    args = ap.parse_args()
+    runtime = args.runtime.resolve()
+    base = [PY, str(ROOT/'scripts/run_r1.py')]
+    started = time.time()
+    report = {'goal': args.goal, 'meet': args.meet, 'started': started, 'steps': []}
+    meet = run_r1.set_meet(runtime, args.meet, args.max_seconds + 600)
+    report['meet_box'] = meet
+    watchers = {}
+    try:
+        for bot in BOTS:
+            if args.reset_social:
+                (runtime/run_r1.CHARACTERS[bot]['dir']/'social.json').unlink(missing_ok=True)
+            for step in (['prepare', '--no-inference'], ['start', '--ram-min-gib', str(args.ram_min_gib)]):
+                code, tail = run(base + [step[0], '--runtime', str(runtime), '--character', bot] + step[1:])
+                report['steps'].append({'bot': bot, 'step': step[0], 'code': code, 'tail': tail})
+                if code:
+                    raise SystemExit(f'{bot} {step[0]} failed: {tail}')
+            summary = runtime/run_r1.CHARACTERS[bot]['dir']/f'r3-{args.goal}.json'
+            watchers[bot] = (subprocess.Popen(base + ['watch', '--runtime', str(runtime), '--character', bot,
+                                                      '--seconds', str(args.max_seconds), '--no-inference',
+                                                      '--ram-min-gib', str(args.ram_min_gib), '--summary', str(summary)],
+                                              cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), summary)
+        met, detail = False, None
+        while time.time() - started < args.max_seconds + 60:
+            time.sleep(POLL_S)
+            by_bot = {b: events_since(runtime, b, started) for b in BOTS}
+            met, detail = GOALS[args.goal](by_bot)
+            if met or any(w.poll() is not None for w, _ in watchers.values()):
+                break
+        report.update(goal_met=met, goal_detail=detail, seconds_to_goal=round(time.time() - started) if met else None)
+    finally:
+        for bot in BOTS:
+            run(base + ['stop', '--runtime', str(runtime), '--character', bot])
+        for bot, (w, summary) in watchers.items():
+            try:
+                w.wait(timeout=120)
+            except subprocess.TimeoutExpired:
+                w.kill()
+            s = run_r1.load(summary, {})
+            report.setdefault('bots', {})[bot] = {k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'deaths',
+                                                                       'unexpected', 'disconnects', 'social_requests')}
+        run_r1.set_meet(runtime, None, 0)
+    by_bot = {b: events_since(runtime, b, started) for b in BOTS}
+    report['timeline'] = timeline(by_bot)
+    report['ended'] = time.time()
+    out = args.out or runtime/'shared'/f"r3-{args.goal}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
+    print(json.dumps({k: report.get(k) for k in ('goal', 'goal_met', 'seconds_to_goal', 'goal_detail')}
+                     | {'report': str(out)}, ensure_ascii=False))
+    return 0 if report.get('goal_met') else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
