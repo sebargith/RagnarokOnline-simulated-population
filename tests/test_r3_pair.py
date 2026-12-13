@@ -109,6 +109,23 @@ class Goals(unittest.TestCase):
                                      {'tarin': party(0, ['Nilo', 'Tarin'])})['tarin']
         self.assertEqual(carried['party_s'], 600)  # in the party all along, without a new party_state
 
+    def test_party_chat_conversations_and_distance(self):
+        say = lambda t, text: {'type': 'act_done', 'action': 'say', 'channel': 'party', 'text': text, 't': t}
+        pos = lambda t, x, map='prt_fild08': {'type': 'sample', 'map': map, 'x': x, 'y': 100, 't': t}
+        tarin = [pos(0, 100), say(10, 'Base level 19 now.'), pos(15, 100), say(30, 'Thanks!'),
+                 say(40, 'Could you spare 3 Red Herb?'),                     # trade line: not conversation
+                 pos(600, 100), say(600, 'Hi again.')]
+        nilo = [pos(1, 105), say(20, 'Nice, congrats!'), pos(16, 120), say(35, 'Lunatics here.'),
+                pos(601, 104), say(610, 'Hey.')]
+        r = r3_pair.party_chat({'tarin': tarin, 'nilo': nilo})
+        self.assertEqual([(c['lines'], c['max_distance']) for c in r['conversations']], [(4, 20), (2, 4)])
+        self.assertTrue(r['far_conversation'])
+        self.assertEqual(r['conversations'][0]['transcript'][0], 'Tarin: Base level 19 now.')
+        near = r3_pair.party_chat({'tarin': tarin[:4], 'nilo': [pos(1, 105), say(20, 'a'), pos(16, 104), say(35, 'b')]})
+        self.assertFalse(near['far_conversation'])   # 4 lines, but never more than 9 cells apart
+        h = r3_pair.hold_stats({'tarin': tarin}, 600)['tarin']
+        self.assertEqual(h['conversations'], 2)       # party lines count, the trade line does not split or add
+
     def test_party_needs_both_bots_in_the_same_party_online(self):
         def state(members, online=None, party='Nilo group'):
             return {'type': 'party_state', 'joined': bool(members), 'party': party, 'leader': 'Nilo',

@@ -9,7 +9,7 @@ from pathlib import Path
 from agent import social
 from agent.conversation import Talker, prompt, validate_line
 from agent.relations import Relations
-from agent.social import (GREET_COOLDOWN_S, GREET_DEFER_S, IDLE_S, MAX_PER_HOUR, MAX_TURNS, REOPEN_S, RETRY_S,
+from agent.social import (CHECKIN_S, GREET_COOLDOWN_S, GREET_DEFER_S, IDLE_S, MAX_PER_HOUR, MAX_TURNS, REOPEN_S, RETRY_S,
                           STALE_S, SocialController, write_request)
 
 
@@ -190,6 +190,117 @@ class Conversation(Base):
         self.assertEqual(user['facts']['map'], 'prt_fild08')
         self.assertEqual(user['facts']['monsters_i_killed_this_session'], {'Lunatic': 1})
         self.assertEqual(user['what_you_remember_about_them']['recently_said_by_them'], ['Hi Nilo!'])
+        c.close()
+
+
+class PartyChat(Base):
+    """R3 improvement (docs/R3_PARTY_CHAT.md): conversation over party chat, opened by own facts."""
+    def party(self, c, leader='Nilo', online=('Nilo', 'Tarin')):
+        return c.step([{'type': 'party_state', 'joined': True, 'party': f'{leader} group', 'leader': leader,
+                 'members': ['Nilo', 'Tarin'], 'online': list(online), 't': self.clock.t}])
+
+    def sample(self, c, base=17, dead=0, ai=(), map='prt_fild08', hp=90):
+        return c.step([{'type': 'sample', 'connected': True, 'map': map, 'hp': hp, 'hp_max': 100, 'dead': dead,
+                        'ai': list(ai), 'inventory': {'512': 20}, 'level': {'base': base, 'job': 9}, 't': self.clock.t}])
+
+    def test_party_line_is_answered_on_party_chat_at_any_distance(self):
+        self.service.lines = ['Going well, Lunatics here.']
+        c = self.controller(talker=True)
+        self.party(c)
+        self.clock.t += 1
+        self.assertIsNone(c.step([chat('Tarin', 'Base level 19 now.', self.clock.t, channel='party')]))
+        r = None
+        for _ in range(3):
+            self.clock.t += 1
+            r = r or c.step([])
+        self.assertEqual((r['channel'], r['text']), ('party', 'Going well, Lunatics here.'))
+        self.assertNotIn('near', r)   # party chat needs no proximity
+        self.clock.t += 1
+        c.step([self.done(r)])
+        self.assertEqual([l['speaker'] for l in c.conv['Tarin']['lines']], ['Tarin', 'Nilo'])
+        c.close()
+
+    def test_trade_lines_and_non_members_never_become_conversation(self):
+        c = self.controller(talker=True)
+        self.party(c)
+        for text in ('Could you spare 3 Red Herb?', 'Deal.', 'No thanks.', "Sorry, I can't spare Apple now."):
+            c.step([chat('Tarin', text, self.clock.t, channel='party')])
+        self.assertNotIn('Tarin', c.conv)
+        c.party = None   # not in a party any more: a stray party line means nothing
+        c.step([chat('Tarin', 'hello?', self.clock.t, channel='party')])
+        self.assertNotIn('Tarin', c.conv)
+        c.close()
+
+    def test_draft_that_reads_as_a_trade_line_is_dropped(self):
+        self.service.lines = ['Deal.']
+        c = self.controller(talker=True)
+        self.party(c)
+        c.step([chat('Tarin', 'Want to trade?', self.clock.t, channel='party')])
+        for _ in range(4):
+            self.clock.t += 1
+            self.assertIsNone(c.step([]))
+        c.close()
+
+    def test_level_up_opens_once_per_cooldown(self):
+        c = self.controller()
+        self.party(c)
+        self.sample(c, base=17)
+        self.clock.t += 5
+        r = self.sample(c, base=18)
+        self.assertEqual((r['channel'], r['text']), ('party', 'Base level 18 now.'))
+        self.clock.t += 1
+        c.step([self.done(r)])
+        self.assertEqual(c.conv['Tarin']['channel'], 'party')
+        self.clock.t += IDLE_S + 1
+        c.step([])                                   # the conversation closes unanswered
+        self.clock.t += REOPEN_S
+        self.assertIsNone(self.sample(c, base=19))    # within OPEN_COOLDOWN_S of the last opener
+        c.close()
+
+    def test_revived_and_restocked_open_and_wait_for_half_hp(self):
+        c = self.controller()
+        self.party(c)
+        self.sample(c, dead=1, hp=0)
+        self.clock.t += 5
+        self.assertIsNone(self.sample(c, map='prontera', hp=10))   # alive but resting: not yet
+        self.clock.t += 30
+        r = self.sample(c, map='prontera', hp=60)
+        self.assertEqual(r['text'], 'Back on my feet.')
+        c.close()
+        c = self.c
+        self.party(c)
+        self.sample(c, ai=['buyAuto'], map='prontera')
+        self.clock.t += 5
+        self.assertIsNone(self.sample(c, ai=['route'], map='prontera'))
+        self.clock.t += 5
+        self.assertEqual(self.sample(c, map='prt_fild08')['text'], 'Back from town, restocked.')
+
+    def test_leader_checks_in_after_a_quiet_half_hour_only_with_the_peer_online(self):
+        c = self.c
+        self.party(c, online=('Nilo',))
+        self.sample(c)
+        self.clock.t += CHECKIN_S
+        self.assertIsNone(self.sample(c))             # Tarin offline
+        self.assertEqual(self.party(c)['text'], 'How is the hunt going?')
+        tarin = self.controller(me='Tarin')
+        self.party(tarin)
+        self.sample(tarin)
+        tarin.clock.t += 1
+        self.assertIsNone(self.sample(tarin))         # not the leader: never checks in
+        tarin.close()
+
+    def test_opener_refused_by_the_chat_gap_is_said_later(self):
+        c = self.controller()
+        self.party(c)
+        self.sample(c, base=17)
+        self.clock.t += 5
+        r = self.sample(c, base=18)
+        self.clock.t += 1
+        self.assertIsNone(c.step([self.done(r, ok=False, error='rate limit: too soon')]))
+        self.clock.t += 1
+        self.assertIsNone(c.step([]))                # r1_act's gap has not passed yet
+        self.clock.t += RETRY_S
+        self.assertEqual(c.step([])['text'], 'Base level 18 now.')
         c.close()
 
 

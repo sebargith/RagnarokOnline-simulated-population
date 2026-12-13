@@ -25,6 +25,11 @@ and hands at most one request at a time to r1_act.
   at PRICE (midway between the NPC's sell and buy price) with 'I can sell 2 Red Herb for 28 zeny.'; the asker
   answers 'Deal.' only if that is at most the NPC price and it keeps RESERVE_ZENY, else 'No thanks.'. The exchange
   then carries exactly that zeny, and each ledger reconciles items and zeny with the server.
+- Party chat (R3 improvement, docs/R3_PARTY_CHAT.md): any other party line from a party member opens or continues
+  a conversation like public chat, answered on the party channel at any distance. A bot opens one with a fixed line
+  on its own facts (base level up, back on its feet after dying, back from restocking) or, as leader, asks
+  'How is the hunt going?' after CHECKIN_S without a conversation; at most one opener per OPEN_COOLDOWN_S.
+  Drafts that would read as a fixed trade line are dropped.
 - Test fixture (r3_pair only, declared in its report): {'stock': {item: wanted}, 'reciprocity_full': [peers]}.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
   public lines only when the peer is close enough to hear (r1_act 'near'), retried for RETRY_WINDOW_S.
@@ -72,6 +77,16 @@ ACCEPT, REFUSE = 'Deal.', 'No thanks.'
 SALE_RE = re.compile(r'^I can sell ([1-9]) (.+) for (\d{1,4}) zeny\.$')
 
 
+OPEN_COOLDOWN_S = 15 * 60   # at most one party-chat opener per bot
+CHECKIN_S = 30 * 60         # the leader asks after this long without a conversation in the party
+TOPIC_TTL_S = 300           # an own fact not said by then is dropped (a revived bot rests first)
+LEVEL_UP = 'Base level {n} now.'
+REVIVED = 'Back on my feet.'
+RESTOCKED = 'Back from town, restocked.'
+CHECKIN = 'How is the hunt going?'
+SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}  # run_r1.SUPPLY_AI
+
+
 def npc_prices(path=Path(__file__).resolve().parent.parent/'config/p5-loot.json'):
     """item -> (NPC sell, NPC buy) for the STOCK consumables, from the pinned item table."""
     try:
@@ -86,6 +101,12 @@ PRICE = {i: math.ceil((sell + buy) / 2) for i, (sell, buy) in NPC.items()}  # pe
 REQUEST_RE = re.compile(r'^Could you spare ([1-9]) (.+)\?$')
 OFFER_RE = re.compile(r'^Sure, sending ([1-9]) (.+)\.$')
 DECLINE_RE = re.compile(r"^Sorry, I can't spare (.+) now\.$")
+
+
+def trade_line(text):
+    """A fixed trade line of the party protocol (never conversation, never a draft)."""
+    text = text.strip()
+    return bool(text in (ACCEPT, REFUSE) or any(r.match(text) for r in (REQUEST_RE, OFFER_RE, SALE_RE, DECLINE_RE)))
 
 
 def party_name(leader):
@@ -121,6 +142,9 @@ class SocialController:
         self.sale = None       # own sale offer waiting for 'Deal.' {'peer', 'item', 'amount', 'zeny', 't'}
         self.resay = None      # a party line r1_act refused for its gap: {'kind', 'peer', 'text', 'about', 'at', 'tries'}
         self.sale_heard = None # a peer's sale offer {'peer', 'item', 'amount', 'zeny', 't'}
+        self.topic = None      # an own fact to open a party conversation with {'text', 't'}
+        self.started = self.clock()
+        self.was = {}          # previous own sample facts: 'base', 'dead', 'supply', 'map'
 
     # -- persistence of what must survive a restart (cooldowns, hourly count)
     def _load(self):
@@ -128,7 +152,8 @@ class SocialController:
             data = json.loads(self.path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             data = {}
-        return {'greeted': dict(data.get('greeted', {})), 'sent': list(data.get('sent', []))}
+        return {'greeted': dict(data.get('greeted', {})), 'sent': list(data.get('sent', [])),
+                'opened': data.get('opened')}
 
     def _save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -141,18 +166,18 @@ class SocialController:
             self.relations.bump(peer, counter)
 
     # -- conversations
-    def _open(self, peer, now):
+    def _open(self, peer, now, channel='public'):
         """The open conversation with peer, a new one, or None while it cools down after closing."""
         c = self.conv.get(peer)
         if c and c['closed'] is None:
             return c
         if c and now - c['closed'] < REOPEN_S:
             return None
-        self.conv[peer] = c = {'lines': [], 'turns': 0, 'last': now, 'closed': None, 'due': None}
+        self.conv[peer] = c = {'lines': [], 'turns': 0, 'last': now, 'closed': None, 'due': None, 'channel': channel}
         return c
 
-    def _line(self, peer, speaker, text, t):
-        c = self._open(peer, t)
+    def _line(self, peer, speaker, text, t, channel='public'):
+        c = self._open(peer, t, channel)
         if c is None:
             return None
         c['lines'].append({'speaker': speaker, 'text': text})
@@ -383,10 +408,13 @@ class SocialController:
         self.inflight = {'id': request['id'], 'sent': now, 'peer': peer, 'kind': kind, 'text': text, 'about': about}
         return request
 
-    def _say(self, kind, peer, text, now):
-        request = {'id': f'{kind}-{peer.lower()}-{int(now * 1000) % 10**9}', 'action': 'say', 'channel': 'public',
-                   'near': peer, 'text': text}
-        self.inflight = {'id': request['id'], 'sent': now, 'peer': peer, 'kind': kind, 'text': text}
+    def _say(self, kind, peer, text, now, channel='public'):
+        request = {'id': f'{kind}-{peer.lower()}-{int(now * 1000) % 10**9}', 'action': 'say', 'channel': channel,
+                   'text': text}
+        if channel == 'public':
+            request['near'] = peer  # public chat reaches only nearby players; party chat reaches the party
+        self.inflight = {'id': request['id'], 'sent': now, 'peer': peer, 'kind': kind, 'text': text,
+                         'channel': channel}
         self.tried[peer] = now
         return request
 
@@ -396,6 +424,7 @@ class SocialController:
         for e in events:
             kind = e.get('type')
             if kind == 'sample' and e.get('connected'):
+                self._facts_changed(e)
                 self.sample = e
             elif kind == 'kill' and e.get('name'):
                 self.kills[e['name']] = self.kills.get(e['name'], 0) + 1
@@ -466,8 +495,13 @@ class SocialController:
                         self.state['greeted'][f['peer']] = e['t']
                     self._save()
                     self._bump(f['peer'], 'messages_out')
-                    self._line(f['peer'], self.me, f['text'], e['t'])
+                    self._line(f['peer'], self.me, f['text'], e['t'], f.get('channel', 'public'))
+                    if f['kind'] == 'open':
+                        self.state['opened'] = e['t']
+                        self._save()
                     self.outbox = None
+                elif f['kind'] == 'open' and str(e.get('error', '')).startswith('rate limit: too soon'):
+                    self.topic = {'text': f['text'], 't': now, 'at': now + RETRY_S}  # after r1_act's gap between lines
                 elif str(e.get('error', '')).startswith('peer ') and f['kind'] == 'say':
                     self.outbox = self.outbox or {'peer': f['peer'], 'text': f['text'], 'since': now}
         for peer, c in list(self.conv.items()):
@@ -493,9 +527,9 @@ class SocialController:
         # 2. A drafted reply that just arrived.
         if self.talker:
             drafted = self.talker.poll()
-            if drafted and drafted.get('text') and self.open_conversation(drafted['peer']) and not capped \
-                    and self._fit():
-                return self._say('say', drafted['peer'], drafted['text'], now)
+            c = drafted and drafted.get('text') and self.open_conversation(drafted['peer'])
+            if c and not capped and self._fit() and not trade_line(drafted['text']):
+                return self._say('say', drafted['peer'], drafted['text'], now, c.get('channel', 'public'))
         if capped or not self._fit():
             return None
         # 3. A line to answer: ask the model for a draft (sent on a later step).
@@ -526,6 +560,47 @@ class SocialController:
             if now - self.tried.get(name, -RETRY_S) < RETRY_S:
                 continue
             return self._say('greet', name, GREETING.format(name=name), now)
+        # 5. Open a party conversation with an own fact, or (leader) ask how the hunt goes.
+        return self._opener(now)
+
+    def _facts_changed(self, e):
+        """Own facts worth a party-chat opener, from consecutive own samples."""
+        was, base = self.was, (e.get('level') or {}).get('base')
+        supply = bool(SUPPLY_AI & set(e.get('ai') or ()))
+        if was:
+            if base and was.get('base') and base > was['base']:
+                self.topic = {'text': LEVEL_UP.format(n=base), 't': e['t']}
+            elif was.get('dead') and not e.get('dead'):
+                self.topic = {'text': REVIVED, 't': e['t']}
+            elif was.get('supply_map') and not supply and e.get('map') != was['supply_map']:
+                self.topic = {'text': RESTOCKED, 't': e['t']}
+        if not supply and was.get('supply_map') and e.get('map') != was['supply_map']:
+            was.pop('supply_map')
+        if supply:
+            was['supply_map'] = e.get('map')
+        was.update(base=base or was.get('base'), dead=e.get('dead'))
+
+    def _opener(self, now):
+        if self.topic and now - self.topic['t'] > TOPIC_TTL_S:
+            self.topic = None
+        opened = self.state.get('opened')
+        if opened is not None and now - opened < OPEN_COOLDOWN_S:
+            return None
+        online = set((self.party or {}).get('online') or ())
+        for peer in sorted(self.peers):
+            if peer in self.ignore or not self.in_party(peer) or peer not in online:
+                continue
+            c = self.conv.get(peer)
+            if c and (c['closed'] is None or now - c['closed'] < REOPEN_S):
+                continue
+            if self.topic:
+                if now < self.topic.get('at', 0):
+                    return None  # r1_act's gap after a refused opener
+                text, self.topic = self.topic['text'], None
+                return self._say('open', peer, text, now, 'party')
+            last = max([self.started, opened or 0] + [x['last'] for x in self.conv.values()])
+            if self.party.get('leader') == self.me and now - last >= CHECKIN_S:
+                return self._say('open', peer, CHECKIN, now, 'party')
         return None
 
     def _party_line(self, e):
@@ -557,6 +632,14 @@ class SocialController:
         m = DECLINE_RE.match(text)
         if m and self.ask and self.ask['peer'] == peer and m.group(1) == STOCK[self.ask['item']][0]:
             self.ask = None
+        if trade_line(text) or not text or not self.in_party(peer):
+            return
+        # any other line from a party member: conversation over party chat, at any distance
+        if self.relations:
+            self.relations.heard(peer, text, 'party')
+        c = self._line(peer, peer, text, e['t'], 'party')
+        if c and c['closed'] is None:
+            c['due'] = e['t']
 
     def close(self):
         if self.relations:

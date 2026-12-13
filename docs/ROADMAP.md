@@ -50,7 +50,8 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 ## Después
 
 - **E4** (opcional): refinado con riesgo controlado.
-- **Mejora R3** (no aplicada): conversar por chat de grupo entre miembros, para que hablen sin cruzarse.
+- **Mejora R3** ✅ (2026-12-13, [diseño y resultado](R3_PARTY_CHAT.md)): conversación por chat de grupo a
+  cualquier distancia, abierta por hechos propios; 2 conversaciones de 6 líneas en 30 min a 111–138 casillas.
 - **E5** ✅ mínimo (2026-12-13, [diseño y resultado](E5_DESIGN.md)): venta por chat de grupo a precio NPC medio,
   conciliada en objetos y Zeny. Pendiente: precios por escasez, regateo, más de dos bots.
 - **Escala:** tercer agente, luego cinco; requiere el broker de inferencia y decidir cuándo llamar al LLM

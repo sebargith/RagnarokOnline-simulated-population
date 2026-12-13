@@ -19,7 +19,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import run_r1  # noqa: E402
-from agent.social import write_request  # noqa: E402
+from agent.social import trade_line, write_request  # noqa: E402
 
 PY = sys.executable
 BOTS = {'tarin': 'Tarin', 'nilo': 'Nilo'}
@@ -127,7 +127,8 @@ def hold_stats(by_bot, seconds, party_at_start=None):
         kills = sum(1 for e in ev if e['type'] == 'kill')
         said = [e for e in ev if e['type'] == 'act_done' and e.get('action', 'say') == 'say']
         heard = [e for e in ev if e['type'] == 'chat' and e.get('speaker') in names - {BOTS[bot]}]
-        lines = sorted(e['t'] for e in said + heard if e.get('channel') in ('public', 'whisper'))
+        lines = sorted(e['t'] for e in said + heard if e.get('channel') in ('public', 'whisper')
+                       or (e.get('channel') == 'party' and not trade_line(e.get('text') or '')))
         convs, run = [], []
         for t in lines:
             if run and t - run[-1] > CONVERSATION_GAP_S:
@@ -243,6 +244,37 @@ def timeline(by_bot):
     return sorted(rows, key=lambda r: r['t'])
 
 
+def party_chat(by_bot, near_max=9):
+    """R3 party chat (docs/R3_PARTY_CHAT.md): conversations over party chat (fixed trade lines excluded, both bots'
+    own sent lines, split by CONVERSATION_GAP_S) and the largest distance between the bots while each one lasted,
+    from both bots' own position samples on the same map (cells, Chebyshev as the server counts them)."""
+    said = sorted((e['t'], BOTS[b], e.get('text')) for b, ev in by_bot.items() for e in ev
+                  if e['type'] == 'act_done' and e.get('action', 'say') == 'say' and e.get('channel') == 'party'
+                  and not trade_line(e.get('text') or ''))
+    runs, cur = [], []
+    for line in said:
+        if cur and line[0] - cur[-1][0] > CONVERSATION_GAP_S:
+            runs.append(cur); cur = []
+        cur.append(line)
+    if cur:
+        runs.append(cur)
+    pos = {b: [(e['t'], e.get('map'), e.get('x'), e.get('y')) for e in ev if e['type'] == 'sample' and e.get('x') is not None]
+           for b, ev in by_bot.items()}
+    out = []
+    for run in runs:
+        t0, t1 = run[0][0] - 5, run[-1][0] + 5
+        far = None
+        a, b = list(pos.values())[:2] if len(pos) >= 2 else ([], [])
+        for ta, ma, xa, ya in (p for p in a if t0 <= p[0] <= t1):
+            near = min((p for p in b if abs(p[0] - ta) <= 6), key=lambda p: abs(p[0] - ta), default=None)
+            if near and near[1] == ma:
+                d = max(abs(xa - near[2]), abs(ya - near[3]))
+                far = d if far is None else max(far, d)
+        out.append({'lines': len(run), 'max_distance': far, 'transcript': [f'{who}: {text}' for _, who, text in run]})
+    return {'conversations': out, 'far_conversation': any(c['lines'] >= 4 and (c['max_distance'] or 0) > near_max
+                                                           for c in out)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--runtime', required=True, type=Path)
@@ -285,7 +317,8 @@ def main():
                     raise SystemExit(f'{bot} {step[0]} failed: {tail}')
             summary = runtime/run_r1.CHARACTERS[bot]['dir']/f'r3-{args.goal}.json'
             watchers[bot] = (subprocess.Popen(base + ['watch', '--runtime', str(runtime), '--character', bot,
-                                                      '--seconds', str(args.max_seconds), '--no-inference',
+                                                      # the goal phase plus the hold: the hold must not be cut short
+                                                      '--seconds', str(args.max_seconds + args.hold_seconds), '--no-inference',
                                                       '--ram-min-gib', str(args.ram_min_gib), '--summary', str(summary)],
                                               cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), summary)
         met, detail = False, None
@@ -317,7 +350,9 @@ def main():
             report['held_s'] = round(time.time() - hold_start)
             before = {b: next((e for e in reversed(events_since(runtime, b, started)) if e['type'] == 'party_state'
                                and e['t'] < hold_start), None) for b in BOTS}
-            report['hold'] = hold_stats({b: events_since(runtime, b, hold_start) for b in BOTS}, report['held_s'], before)
+            held = {b: events_since(runtime, b, hold_start) for b in BOTS}
+            report['hold'] = hold_stats(held, report['held_s'], before)
+            report['party_chat'] = party_chat(held)
     finally:
         if args.leave_party:
             for bot in BOTS:

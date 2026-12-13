@@ -1,5 +1,5 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-13 por Claude (R3 cerrado; E5 mínimo hecho).
+Actualizado: 2026-12-13 por Claude (R3 cerrado; E5 mínimo y chat de grupo hechos).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con economía E5.
@@ -36,7 +36,8 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - Verificar procesos, servicios y recursos antes de cualquier ejecución.
 ## Próxima acción
 R3 cerrado (2026-12-13; S6 por decisión del usuario, docs/evidence/R3-two-agents.md). E5 mínimo hecho (docs/E5_DESIGN.md:
-venta 3 Red Herb por 42 z, conciliada). Siguiente: elegir con el usuario entre mejora R3 (chat de grupo), escala a 3 bots o la prueba larga ≥ 4 h (docs/ROADMAP.md).
+venta 3 Red Herb por 42 z, conciliada). Chat de grupo hecho
+(docs/R3_PARTY_CHAT.md). Siguiente: elegir con el usuario entre escala a 3 bots o la prueba larga ≥ 4 h (docs/ROADMAP.md).
 Ahora no hay grupo; Tarin 25 Red Herb y 976 z, Nilo 27 y 4111 z; los registros de tratos (runtime/<bot>/deals.sqlite) están conciliados.
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
