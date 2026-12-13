@@ -43,10 +43,9 @@ Panel de seguimiento en ventana propia (solo lectura; selector de bots, estadís
 `Visitor` (cuenta 2000020, `config/r1-observer.json`) siga al bot elegido en el panel: oculto con
 `@hide`, sigue con `@follow` también entre mapas y cambia de bot al cambiar el selector. La sesión
 la inicias tú con la cuenta del observador; dentro del juego `@observe Nilo` hace lo mismo. Clic
-derecho en el botón lo desactiva. Para saltar la pantalla de inicio de sesión, copia
-`runtime/player-client/Play-Observer.example.cmd` como `Play-Observer.cmd` y escribe tú el ID y la
-contraseña del observador (parámetro `-t:` del cliente; queda en texto plano en este PC). Si existe,
-el botón lo usa; la selección de personaje sigue apareciendo. Instalación única (tabla `ragnarok.r1_observe` y NPC
+derecho en el botón lo desactiva. Si existe `runtime/player-client/Play-Observer.cmd`, el botón lo
+abre en lugar de `Play-Local.cmd`. Probado el 2026-12-12: este cliente ignora `-t:<clave> <id>` en los
+cuatro órdenes probados (con `1rag1` y `1sak1`), así que el inicio de sesión sigue siendo manual. Instalación única (tabla `ragnarok.r1_observe` y NPC
 `config/npc/r1-observer.txt`), después reiniciar el map-server sin bots conectados:
 
 ```powershell
