@@ -56,6 +56,18 @@ class Goals(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(sent, {'tarin': 1, 'nilo': 0})
 
+    def test_conversation_needs_both_sides_and_settling(self):
+        def said(t, text):
+            return {'type': 'act_done', 't': t, 'text': text}
+        tarin = [said(1, 'Hi'), self.chat('Nilo'), said(5, 'ok'), self.chat('Nilo')]
+        nilo = [self.chat('Tarin'), said(3, 'hey'), self.chat('Tarin'), said(7, 'bye')]
+        ok, d = r3_pair.conversation({'tarin': tarin, 'nilo': nilo}, now=10)
+        self.assertFalse(ok)                      # last line 3 s ago: not settled yet
+        ok, d = r3_pair.conversation({'tarin': tarin, 'nilo': nilo}, now=30)
+        self.assertTrue(ok)
+        self.assertEqual((d['lines'], d['within_max_turns'], d['transcript'][0]), (4, True, 'Tarin: Hi'))
+        self.assertFalse(r3_pair.conversation({'tarin': tarin[:2], 'nilo': nilo}, now=30)[0])
+
 
 if __name__ == '__main__':
     unittest.main()

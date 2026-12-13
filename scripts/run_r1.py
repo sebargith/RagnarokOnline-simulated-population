@@ -552,16 +552,33 @@ def rotate_events(path, limit=ROTATE_BYTES):
         path.rename(path.with_name(f'events-{int(time.time())}.jsonl'))
 
 
-def social_controller(runtime):
-    """R3 social controller of this character: greets the other project bots (agent/social.py);
-    the graphical observer account is never addressed."""
+PERSONAS = {
+    'prudent': 'calm and careful, a bit shy, likes safe routines and quiet chats.',
+    'ambitious': 'cheerful and driven, keen on getting stronger, a little competitive.',
+    'explorer': 'curious and friendly, loves new places and asking questions.'}
+
+
+def social_controller(runtime, chat=True):
+    """R3 social controller of this character (agent/social.py): greets the other project bots and,
+    with the local chat model, answers them in short bounded conversations. Its relationship memory
+    lives in this character's own directory; the graphical observer account is never addressed."""
     from agent.social import SocialController
+    from agent.relations import Relations
+    from agent.hunting import temperament
     try:
         observer = json.loads((ROOT/'config/r1-observer.json').read_text(encoding='utf-8'))['character']
     except (OSError, ValueError, KeyError):
         observer = None
-    return SocialController(NAME, [c['name'] for c in CHARACTERS.values()], paths(runtime)['base']/'social.json',
-                            ignore=[observer] if observer else [])
+    base = paths(runtime)['base']
+    base.mkdir(parents=True, exist_ok=True)
+    talker = None
+    if chat:
+        from agent.conversation import Talker
+        from inference.roles import build_role
+        talker = Talker(build_role('chat'), NAME, PERSONAS[temperament(NAME)])
+    return SocialController(NAME, [c['name'] for c in CHARACTERS.values()], base/'social.json',
+                            ignore=[observer] if observer else [], talker=talker,
+                            relations=Relations(base/'social.sqlite', NAME))
 
 
 class EventTail:
@@ -864,6 +881,13 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 forget_exited(runtime)
         except Exception as e:  # noqa: BLE001 - the summary must still be written
             refit_log.append({'t': time.time(), 'stop_error': f'{type(e).__name__}: {e}'})
+        if social:
+            try:
+                if social.talker:
+                    social.talker.service.close()
+                social.close()
+            except Exception as e:  # noqa: BLE001 - the summary must still be written
+                refit_log.append({'t': time.time(), 'social_close_error': f'{type(e).__name__}: {e}'})
     events = tail.poll()
     out = summarize(events, lock, started)
     out['field_decisions'] = [d for d in (json.loads(l) for l in p['decisions'].read_text(encoding='utf-8').splitlines())

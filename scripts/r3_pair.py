@@ -40,7 +40,35 @@ def greeted(by_bot):
     return ok, {b: sum(1 for e in ev if e['type'] == 'act_done') for b, ev in by_bot.items()}
 
 
-GOALS = {'greeted': greeted}
+def conversation(by_bot, now=None, settle_s=20):
+    """S3: a real exchange (each bot heard the other at least twice), then silence for settle_s,
+    so a conversation that does not close shows up as a failure (more than MAX_TURNS lines)."""
+    from agent.social import MAX_TURNS
+    now = now or time.time()
+    said = sorted((e['t'], b, e.get('text')) for b, ev in by_bot.items() for e in ev if e['type'] == 'act_done')
+    heard_n = {b: sum(1 for e in ev if e['type'] == 'chat' and e.get('speaker') in BOTS.values()
+                      and e.get('speaker') != BOTS[b]) for b, ev in by_bot.items()}
+    quiet = bool(said) and now - said[-1][0] >= settle_s
+    ok = all(n >= 2 for n in heard_n.values()) and quiet
+    return ok, {'lines': len(said), 'heard': heard_n, 'within_max_turns': len(said) <= MAX_TURNS,
+                'transcript': [f'{BOTS[b]}: {text}' for _, b, text in said]}
+
+
+GOALS = {'greeted': greeted, 'conversation': conversation}
+
+
+def warm_chat_model(timeout=200):
+    """Load the local chat model before the bots start (its cold load can exceed a minute)."""
+    import urllib.request
+    from inference.roles import candidate, load_roles
+    doc = load_roles()
+    config, model, _ = candidate(doc, doc['roles']['chat']['primary'])
+    body = json.dumps({'model': model, 'prompt': '', 'keep_alive': config.get('keep_alive', '30m')}).encode()
+    started = time.time()
+    with urllib.request.urlopen(urllib.request.Request(config['endpoint'] + '/api/generate', body,
+                                                       {'Content-Type': 'application/json'}), timeout=timeout) as r:
+        r.read()
+    return round(time.time() - started, 1)
 
 
 def run(cmd, timeout=180):
@@ -73,6 +101,8 @@ def main():
     base = [PY, str(ROOT/'scripts/run_r1.py')]
     started = time.time()
     report = {'goal': args.goal, 'meet': args.meet, 'started': started, 'steps': []}
+    if args.goal == 'conversation':
+        report['chat_model_load_s'] = warm_chat_model()
     meet = run_r1.set_meet(runtime, args.meet, args.max_seconds + 600)
     report['meet_box'] = meet
     watchers = {}
