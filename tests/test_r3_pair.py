@@ -43,6 +43,16 @@ class Meet(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_r1_profile.translate(policy, tables, {}, None, dict(meet, map='prt_fild01'))
 
+    def test_whole_field_meet_pins_the_field_without_a_box(self):
+        meet = run_r1.set_meet(self.runtime, 'prt_fild08', 60)
+        self.assertEqual(run_r1.meet_key(meet), {'map': 'prt_fild08', 'x': None, 'y': None, 'radius': None})
+        with self.assertRaises(ValueError):
+            run_r1.set_meet(self.runtime, 'nowhere', 60)
+        policy = run_r1.with_field(json.loads((ROOT/'config/r1-policy.json').read_text(encoding='utf-8')), 'prt_fild08')
+        c = build_r1_profile.translate(policy, build_r1_profile.load_tables(), {}, None, meet)['config']
+        self.assertEqual(c['lockMap'], 'prt_fild08')
+        self.assertNotIn('lockMap_x', c)
+
 
 class Goals(unittest.TestCase):
     def chat(self, speaker):
@@ -67,6 +77,26 @@ class Goals(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual((d['lines'], d['within_max_turns'], d['transcript'][0]), (4, True, 'Tarin: Hi'))
         self.assertFalse(r3_pair.conversation({'tarin': tarin[:2], 'nilo': nilo}, now=30)[0])
+
+    def test_hold_stats(self):
+        ev = [{'type': 'kill', 't': 1}, {'type': 'kill', 't': 2}, {'type': 'sample', 'map': 'prt_fild08', 't': 3}]
+        self.assertEqual(r3_pair.hold_stats({'tarin': ev}, 600)['tarin'],
+                         {'kills': 2, 'kills_per_h': 12.0, 'deaths': 0, 'party_changes': 0, 'map': 'prt_fild08'})
+
+    def test_party_needs_both_bots_in_the_same_party_online(self):
+        def state(members, online=None, party='Nilo group'):
+            return {'type': 'party_state', 'joined': bool(members), 'party': party, 'leader': 'Nilo',
+                    'members': members, 'online': members if online is None else online, 't': 1}
+        both = ['Nilo', 'Tarin']
+        self.assertFalse(r3_pair.party({'tarin': [state([])], 'nilo': [state(both)]})[0])
+        self.assertFalse(r3_pair.party({'tarin': [state(both, ['Tarin'])], 'nilo': [state(both)]})[0])
+        self.assertFalse(r3_pair.party({'tarin': [state(both, party='Other')], 'nilo': [state(both)]})[0])
+        ok, d = r3_pair.party({'tarin': [state(both)], 'nilo': [state(both)]})
+        self.assertEqual((ok, d['formed_now']), (True, False))  # already formed before this run
+        invite = {'type': 'act_done', 'action': 'party_invite', 't': 1}
+        ok, d = r3_pair.party({'tarin': [state([]), state(both)], 'nilo': [invite, state(both)]})
+        self.assertEqual((ok, d['formed_now']), (True, True))
+        self.assertFalse(r3_pair.conversation({'tarin': [invite], 'nilo': []}, now=99)[1]['lines'])
 
 
 if __name__ == '__main__':

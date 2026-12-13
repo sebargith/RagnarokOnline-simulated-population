@@ -158,7 +158,9 @@ $Plugins::h{packet_partyMsg}->(undef, {MsgUser => 'Nilo', Msg => 'party'});
 $Plugins::h{incoming_deal}->(undef, {name => 'Nilo'});
 $Globals::playersList->{items} = [];
 no warnings 'redefine'; *Time::HiRes::time = sub { 1e10 }; *R1Social::time = sub { 1e10 };
-R1Social::scan();                       # Nilo leaves
+$Globals::char->{party} = {joined => 1, name => 'Nilo group',
+    users => {A => {name => 'Nilo', admin => 1, online => 1}, C => {name => 'Tarin', online => 0}}};
+R1Social::scan();                       # Nilo leaves the view; the party is reported once
 print "ok\n";
 """
 
@@ -172,10 +174,14 @@ class Social(unittest.TestCase):
                                 '-e', SOCIAL_CHECK], capture_output=True, text=True, timeout=60, env=env)
             self.assertEqual((r.returncode, r.stdout.strip()), (0, 'ok'), r.stderr[-2000:])
             events = [json.loads(line) for line in (Path(temp)/'events.jsonl').read_bytes().decode('utf-8').splitlines()]
-        self.assertEqual([(e['type'], e.get('event') or e.get('channel') or e.get('from')) for e in events],
-                         [('seen', 'appear'), ('chat', 'public'), ('chat', 'party'), ('deal_offer', 'Nilo'), ('seen', 'leave')])
-        self.assertEqual((events[0]['name'], events[0]['x'], events[0]['map']), ('Nilo', 10, 'prt_fild08'))
-        text_ = events[1]['text']
+        self.assertEqual([(e['type'], e.get('event') or e.get('channel') or e.get('from') or e.get('party')) for e in events],
+                         [('party_state', ''), ('seen', 'appear'), ('chat', 'public'), ('chat', 'party'),
+                          ('deal_offer', 'Nilo'), ('party_state', 'Nilo group'), ('seen', 'leave')])
+        self.assertEqual((events[1]['name'], events[1]['x'], events[1]['map']), ('Nilo', 10, 'prt_fild08'))
+        self.assertEqual((events[0]['joined'], events[0]['members']), (False, []))
+        self.assertEqual({k: events[5][k] for k in ('joined', 'leader', 'members', 'online')},
+                         {'joined': True, 'leader': 'Nilo', 'members': ['Nilo', 'Tarin'], 'online': ['Nilo']})
+        text_ = events[2]['text']
         self.assertTrue(text_.startswith('hi\u2192 x') and len(text_) == 240, text_)
 
     def test_sends_nothing(self):
@@ -221,7 +227,66 @@ print join('|', map { join(',', map { $_ // '' } @$_) } @SENT), "\n";
 """
 
 
+PARTY_CHECK = r"""
+BEGIN { package Plugins; our %h; sub register {} sub addHooks { shift; $h{$_->[0]} = $_->[1] for @_; 1 } sub delHooks {}
+        $INC{'Plugins.pm'} = 1; }
+package FakeNet; sub getState { Network::IN_GAME() }
+package FakeField; sub baseName { 'prt_fild08' }
+package FakeList; sub getItems { $_[0]{items} }
+package FakeSender; our @SENT; our $AUTOLOAD;
+sub AUTOLOAD { my $self = shift; (my $n = $AUTOLOAD) =~ s/.*:://; return if $n eq 'DESTROY'; push @SENT, join(',', $n, @_) }
+package main;
+do $ENV{R1_ACT} or die "load: $@ $!";
+$Globals::net = bless {}, 'FakeNet'; $Globals::char = {pos_to => {x => 100, y => 100}};
+$Globals::field = bless {}, 'FakeField'; $Globals::messageSender = bless {}, 'FakeSender'; $Globals::accountID = 'ME';
+$Globals::playersList = bless {items => [{name => 'Tarin', pos_to => {x => 104, y => 100}},
+                                         {name => 'Far', pos_to => {x => 120, y => 100}}]}, 'FakeList';
+my $t = 1000; { no warnings 'redefine'; *R1Act::time = sub { $t }; }
+sub request { my ($r) = @_; open(my $fh, '>', "$ENV{R1_OBSERVER_DIR}/act.request") or die; print $fh $r; close $fh;
+              $t += 6; R1Act::tick() }
+request('{"id":"a","action":"party_invite","to":"Tarin"}');            # not in a party
+request('{"id":"b","action":"party_create","name":"@bad"}');
+request('{"id":"c","action":"party_create","name":"Nilo group"}');
+$Globals::char->{party} = {joined => 1, name => 'Nilo group', users => {ME => {name => 'Nilo', admin => 1}}};
+request('{"id":"d","action":"party_create","name":"Again"}');
+request('{"id":"e","action":"party_invite","to":"Far"}');
+request('{"id":"f","action":"party_invite","to":"Tarin"}');
+$Globals::char->{party}{users}{ME}{admin} = 0;
+request('{"id":"g","action":"party_invite","to":"Tarin"}');
+delete $Globals::char->{party};
+request('{"id":"h","action":"party_reply","party":"Nilo group","accept":true}');   # nothing pending
+%Globals::incomingParty = (ID => 'P1', ACK => '02C7');
+$Plugins::h{party_invite}->(undef, {partyName => 'Nilo group'});
+request('{"id":"i","action":"party_reply","party":"Other","accept":true}');
+request('{"id":"j","action":"party_reply","party":"Nilo group","accept":true}');
+request('{"id":"k","action":"party_leave"}');
+print join('|', @FakeSender::SENT), "\n";
+"""
+
+
 class Act(unittest.TestCase):
+    def run_perl(self, script):
+        exe = perl()
+        with tempfile.TemporaryDirectory() as temp:
+            env = dict(os.environ, R1_OBSERVER_DIR=temp, R1_ACT=str(ROOT/'bridge/r1/r1_act.pl'))
+            r = subprocess.run([exe, f'-I{OPENKORE/"src"}', f'-I{OPENKORE/"src/deps"}', f'-I{ROOT/"bridge/lib"}',
+                                '-e', script], capture_output=True, text=True, timeout=60, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            events = [json.loads(line) for line in (Path(temp)/'events.jsonl').read_bytes().decode('utf-8').splitlines()]
+        return r.stdout.strip(), events
+
+    def test_party_actions_are_bounded_and_explicit(self):
+        out, events = self.run_perl(PARTY_CHECK)
+        self.assertEqual(out, 'sendPartyOrganize,Nilo group|sendPartyJoinRequestByName,Tarin|'
+                              'sendPartyJoinRequestByNameReply,P1,1')
+        self.assertEqual([(e['type'], e['id'], e.get('error', '')) for e in events], [
+            ('act_failed', 'a', 'not in a party'), ('act_failed', 'b', 'bad party name'), ('act_done', 'c', ''),
+            ('act_failed', 'd', 'already in a party'), ('act_failed', 'e', 'peer too far'), ('act_done', 'f', ''),
+            ('act_failed', 'g', 'not the party leader'), ('act_failed', 'h', 'no pending invite'),
+            ('act_failed', 'i', 'invite from another party'), ('act_done', 'j', ''),
+            ('act_failed', 'k', 'not in a party')])
+        self.assertIs(events[9]['accept'], True)
+
     def test_only_whitelisted_say_with_limits(self):
         exe = perl()
         with tempfile.TemporaryDirectory() as temp:

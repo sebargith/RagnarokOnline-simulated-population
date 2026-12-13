@@ -19,6 +19,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import run_r1  # noqa: E402
+from agent.social import write_request  # noqa: E402
 
 PY = sys.executable
 BOTS = {'tarin': 'Tarin', 'nilo': 'Nilo'}
@@ -45,7 +46,8 @@ def conversation(by_bot, now=None, settle_s=20):
     so a conversation that does not close shows up as a failure (more than MAX_TURNS lines)."""
     from agent.social import MAX_TURNS
     now = now or time.time()
-    said = sorted((e['t'], b, e.get('text')) for b, ev in by_bot.items() for e in ev if e['type'] == 'act_done')
+    said = sorted((e['t'], b, e.get('text')) for b, ev in by_bot.items() for e in ev
+                  if e['type'] == 'act_done' and e.get('action', 'say') == 'say')
     heard_n = {b: sum(1 for e in ev if e['type'] == 'chat' and e.get('speaker') in BOTS.values()
                       and e.get('speaker') != BOTS[b]) for b, ev in by_bot.items()}
     quiet = bool(said) and now - said[-1][0] >= settle_s
@@ -54,7 +56,32 @@ def conversation(by_bot, now=None, settle_s=20):
                 'transcript': [f'{BOTS[b]}: {text}' for _, b, text in said]}
 
 
-GOALS = {'greeted': greeted, 'conversation': conversation}
+def party(by_bot):
+    """S4: each bot's latest party_state (the server's view) lists both bots, online, in the same party.
+    formed_now tells a party formed in this run from one that already existed on the server."""
+    names = set(BOTS.values())
+    last = {b: next((e for e in reversed(ev) if e['type'] == 'party_state'), None) for b, ev in by_bot.items()}
+    ok = all(s and s.get('joined') and names <= set(s.get('members', ())) and names <= set(s.get('online', ()))
+             for s in last.values()) and len({s['party'] for s in last.values()}) == 1
+    formed = any(e['type'] == 'act_done' and (e.get('action') == 'party_invite' or e.get('accept') is True)
+                 for ev in by_bot.values() for e in ev)
+    return ok, {'party': {b: s and {k: s.get(k) for k in ('party', 'leader', 'members', 'online')} for b, s in last.items()},
+                'formed_now': formed}
+
+
+GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party}
+
+
+def hold_stats(by_bot, seconds):
+    """Kills per hour of each bot while holding (S4: hunting as a party), and time both were in the party."""
+    out = {}
+    for bot, ev in by_bot.items():
+        kills = sum(1 for e in ev if e['type'] == 'kill')
+        states = [e for e in ev if e['type'] == 'party_state']
+        out[bot] = {'kills': kills, 'kills_per_h': round(kills * 3600 / seconds, 1) if seconds else None,
+                    'deaths': sum(1 for e in ev if e['type'] == 'died'),
+                    'party_changes': len(states), 'map': next((e.get('map') for e in reversed(ev) if e['type'] == 'sample'), None)}
+    return out
 
 
 def warm_chat_model(timeout=200):
@@ -77,13 +104,15 @@ def run(cmd, timeout=180):
 
 
 def timeline(by_bot):
-    kinds = ('seen', 'chat', 'act_done', 'act_failed', 'party_invite', 'party_change', 'deal_offer', 'deal_result')
+    kinds = ('seen', 'chat', 'act_done', 'act_failed', 'party_invite', 'party_change', 'party_state', 'deal_offer',
+             'deal_result')
     rows = []
     for bot, events in by_bot.items():
         for e in events:
             if e['type'] in kinds and not (e['type'] == 'act_failed' and str(e.get('error', '')).startswith('peer ')):
                 rows.append({'t': round(e['t'], 1), 'bot': bot, 'type': e['type'],
-                             **{k: e[k] for k in ('event', 'name', 'channel', 'speaker', 'text', 'error') if e.get(k)}})
+                             **{k: e[k] for k in ('event', 'name', 'channel', 'speaker', 'text', 'error', 'action', 'party',
+                                                  'members', 'to') if e.get(k)}})
     return sorted(rows, key=lambda r: r['t'])
 
 
@@ -94,6 +123,9 @@ def main():
     ap.add_argument('--meet', required=True, help='map:x:y[:radius], inside the hunt field of both bots')
     ap.add_argument('--max-seconds', type=int, default=600)
     ap.add_argument('--reset-social', action='store_true', help='forget greeting cooldowns (social.json) first')
+    ap.add_argument('--hold-seconds', type=int, default=0,
+                    help='keep both bots playing this long after the goal (e.g. hunting as a party), then stop')
+    ap.add_argument('--leave-party', action='store_true', help='both bots leave their party before stopping')
     ap.add_argument('--ram-min-gib', type=float, default=0.5)
     ap.add_argument('--out', type=Path, help='report path (default <runtime>/shared/r3-<goal>-<time>.json)')
     args = ap.parse_args()
@@ -101,7 +133,7 @@ def main():
     base = [PY, str(ROOT/'scripts/run_r1.py')]
     started = time.time()
     report = {'goal': args.goal, 'meet': args.meet, 'started': started, 'steps': []}
-    if args.goal == 'conversation':
+    if args.goal in ('conversation', 'party'):  # the invited bot must have talked first: replies need the model
         report['chat_model_load_s'] = warm_chat_model()
     meet = run_r1.set_meet(runtime, args.meet, args.max_seconds + 600)
     report['meet_box'] = meet
@@ -128,7 +160,21 @@ def main():
             if met or any(w.poll() is not None for w, _ in watchers.values()):
                 break
         report.update(goal_met=met, goal_detail=detail, seconds_to_goal=round(time.time() - started) if met else None)
+        if met and args.hold_seconds:
+            # Hunt as a party on the whole field (no box): each supervisor reloads its profile.
+            run_r1.set_meet(runtime, meet['map'], args.hold_seconds + 600)
+            hold_start = time.time()
+            hold_end = hold_start + args.hold_seconds
+            while time.time() < hold_end and all(w.poll() is None for w, _ in watchers.values()):
+                time.sleep(POLL_S)
+            report['held_s'] = round(time.time() - hold_start)
+            report['hold'] = hold_stats({b: events_since(runtime, b, hold_start) for b in BOTS}, report['held_s'])
     finally:
+        if args.leave_party:
+            for bot in BOTS:
+                write_request(runtime/run_r1.CHARACTERS[bot]['dir']/'observer',
+                              {'id': f'party_leave-{bot}-{int(time.time())}', 'action': 'party_leave'})
+            time.sleep(8)
         for bot in BOTS:
             run(base + ['stop', '--runtime', str(runtime), '--character', bot])
         for bot, (w, summary) in watchers.items():
@@ -137,7 +183,7 @@ def main():
             except subprocess.TimeoutExpired:
                 w.kill()
             s = run_r1.load(summary, {})
-            report.setdefault('bots', {})[bot] = {k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'deaths',
+            report.setdefault('bots', {})[bot] = {k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'deaths',
                                                                        'unexpected', 'disconnects', 'social_requests')}
         run_r1.set_meet(runtime, None, 0)
     by_bot = {b: events_since(runtime, b, started) for b in BOTS}

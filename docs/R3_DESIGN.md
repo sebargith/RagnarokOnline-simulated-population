@@ -32,7 +32,7 @@ hace imposible la conversación entre bots. Se conserva su regla de aislamiento.
    (otro jugador entra o sale de la vista). Cada bot solo registra lo que su propio cliente percibe.
 2. **Acciones sociales — plugin `r1_act`.** Igual que `r1_reload`: toma `act.request` de forma atómica y ejecuta
    **solo** una lista blanca: `say` (público/grupo/susurro, ≤ 120 caracteres), `party_create`, `party_invite <nombre>`,
-   `party_accept`, `deal_open <nombre>`, `deal_add <item> <n>`, `deal_finalize`, `deal_cancel`. Cada acción deja
+   `party_reply` (aceptar/rechazar), `party_leave`, `deal_open <nombre>`, `deal_add <item> <n>`, `deal_finalize`, `deal_cancel`. Cada acción deja
    `act_done`/`act_failed` con el resultado que confirma el servidor. Nada de comandos libres.
 3. **Controlador social por bot** (`agent/social.py`, dentro del supervisor). Decide si responder, qué pedir y qué
    aceptar. Reglas deterministas primero y LLM solo para redactar:
@@ -69,7 +69,7 @@ hace imposible la conversación entre bots. Se conserva su regla de aislamiento.
 | S1 ✅ | `r1_social` + panel | Dos bots en el mismo campo: cada uno registra al otro (`seen`) y el chat de prueba. **2026-12-13:** `seen` verificado en vivo (15 min en prt_fild08: cada bot registró al otro en el mismo segundo, con nivel y clase correctos; tarjeta «Social» del panel). Chat verificado el mismo día: Tarin registró un susurro y un mensaje público de Visitor. **Hallazgo:** con `@hide` el chat público del observador sí llega a los bots; desde S2 el controlador social ignora a la cuenta observadora (`config/r1-observer.json`) en todos los canales |
 | S2 ✅ | `r1_act say` con límites; saludo con plantilla (sin LLM) | Se saludan una vez; ningún bucle. **2026-12-13:** con `scripts/r3_pair.py --goal greeted` cada bot oyó el saludo del otro en 32 s (uno por bot, sin respuestas). Hallazgo previo: un saludo al borde de la vista (13–16 casillas) no llega; `r1_act` exige ≤ 9 casillas y el controlador reintenta mientras el otro siga a la vista |
 | S3 ✅ | Diálogo con Gemma y memoria de relaciones | Conversaciones cerradas por el controlador, ≤ 6 turnos. **2026-12-13:** `r3_pair.py --goal conversation` cumplió en 104 s: 6 líneas (3 por bot), cerrada por el controlador al sexto turno, sin bucle. Transcripción: «Hi Tarin!» / «Hello Nilo. It is nice to see you again.» / «…Have you found any cool new spots around here lately?» / «I have mostly stayed in the same area, it feels safer for now.» / «…Is there anything interesting about that area…?» / «I think it is just quiet, which I prefer. See you later, Nilo.» Informe: `runtime/shared/r3-conversation-20261213-124123.json`. Desvío: la memoria de relaciones es `agent/relations.py` (SQLite propia por bot, con dueño comprobado) en vez de un tipo en `agent/memory.py`. Gemma frío tarda ~75 s: el runner lo precarga y el rol `chat` tiene plazos fríos más largos. La prueba de 15 min queda cubierta por S6 (1 h) |
-| S4 | Grupo: invitar/aceptar, cazar el mismo campo | 20 min en grupo; kills/h de cada uno ≥ 70 % de su base en solitario |
+| S4 ✅ | Grupo: invitar/aceptar, cazar el mismo campo | 20 min en grupo; kills/h de cada uno ≥ 70 % de su base en solitario. **2026-12-13:** `r3_pair.py --goal party`: tras saludo y charla, Nilo (líder por orden de nombre) creó «Nilo group», invitó y Tarin aceptó; ambos vieron el grupo completo y en línea a los 99 s (`r3-party-20261213-125531.json`). Segunda pasada con `--hold-seconds 600 --leave-party`: 10 min cazando prt_fild08 entero en grupo, sin muertes ni inesperados: Tarin 473 kills/h (155 % de 305 en S1, mismo campo sin grupo), Nilo 335 (81 % de 413); al final ambos salen del grupo (`r3-party-20261213-130757.json`). 10 min en vez de 20: la prueba de 1 h de S6 cubre la duración. Hallazgos: `partyAuto 1` rechaza a los 3 s, así que el perfil usa `partyAuto 0` y el controlador responde; la caja de encuentro (radio 5, sin paseo) deja a los bots casi sin presas, por eso durante `--hold` el punto pasa a «todo el campo» y cada supervisor recarga el perfil; OpenKore parte líneas de chat > 80 caracteres, el límite de redacción es 80. Los grupos persisten en el servidor entre sesiones |
 | S5 | Necesidad + trato conciliado | Al menos un trato útil confirmado por el servidor |
 | S6 | Prueba de aceptación | Abajo |
 
@@ -79,7 +79,8 @@ hace imposible la conversación entre bots. Se conserva su regla de aislamiento.
 bots en un punto de encuentro (`runtime/shared/meet.json`: cazan solo dentro de esa caja del campo, con el mecanismo
 nativo `lockMap_x/y` + `lockMap_randX/Y`), para en cuanto se observa el objetivo o al tope de tiempo, limpia el punto
 y guarda un informe con la línea de tiempo social de ambos. Objetivos: `greeted` (S2); se añade uno por paso
-(`conversation`, `party`, `deal`). Sin planner durante la prueba (`--no-inference`).
+(`conversation`, `party`, `deal`). Sin planner durante la prueba (`--no-inference`). `--hold-seconds N` mantiene a los
+bots N s más tras el objetivo cazando el campo entero (mide kills/h); `--leave-party` deshace el grupo al final.
 
 ## Aceptación (se fija aquí, antes de la prueba final)
 

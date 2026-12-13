@@ -162,15 +162,27 @@ def walkable_share(name, x, y, radius):
     return None
 
 
+def meet_key(meet):
+    return meet and {k: meet.get(k) for k in ('map', 'x', 'y', 'radius')}
+
+
 def set_meet(runtime, spec, seconds):
-    """Write (spec 'map:x:y[:radius]') or clear (spec None) the shared test meeting point."""
+    """Write (spec 'map:x:y[:radius]', or 'map' for the whole field) or clear (spec None) the shared
+    test meeting point."""
     path = meet_path(runtime)
     if spec is None:
         path.unlink(missing_ok=True)
         return None
     parts = spec.split(':')
+    if len(parts) == 1:
+        if parts[0] not in build_r1_profile.load_tables()['fields']['fields']:
+            raise ValueError(f'meeting point: unknown field {parts[0]}')
+        meet = {'map': parts[0], 'until': time.time() + seconds}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        m1.write(path, json.dumps(meet, indent=1))
+        return meet
     if len(parts) not in (3, 4):
-        raise ValueError('meeting point: map:x:y[:radius]')
+        raise ValueError('meeting point: map:x:y[:radius] or map')
     meet = {'map': parts[0], 'x': int(parts[1]), 'y': int(parts[2]), 'radius': int(parts[3]) if len(parts) == 4 else 5}
     if meet['map'] not in build_r1_profile.load_tables()['fields']['fields']:
         raise ValueError(f"meeting point: unknown field {meet['map']}")
@@ -740,6 +752,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     gear_loaded, gear_refit_t = last_gear_buy(p['gear']), 0
     tail, gpu_last, gpu_t = EventTail(p['events'], started), None, -GPU_EVERY_S
     social, social_seen, social_log = social_controller(runtime), 0, []
+    meet_seen = meet_key(active_meet(runtime))
 
     def request_reload(name, trigger, result, **extra):
         """The single sync point: the profile is written; ask r1_reload to apply it and
@@ -839,6 +852,17 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                             gear_loaded = want
                             request_reload(f'gear-{base}', 'gear', result, buy=want,
                                            profile_buy=((result.get('gear') or {}).get('buy') or {}).get('id'))
+                meet_now = meet_key(active_meet(runtime))
+                if meet_now != meet_seen and facts and not pending and not choice.pending and not approach:
+                    # R3 tests: the shared meeting point changed (box -> whole field, or cleared).
+                    meet_seen = meet_now
+                    try:
+                        result = prepare(runtime, policy_path, facts)
+                    except ValueError as e:
+                        refit_log.append({'t': time.time(), 'trigger': 'meet', 'error': str(e)})
+                        result = None
+                    if result:
+                        request_reload(f'meet-{base}', 'meet', result, meet=meet_now)
                 decided = choice.poll()
                 if decided:
                     # Single sync point: regenerate from observed facts and the chosen field, then ask r1_reload.

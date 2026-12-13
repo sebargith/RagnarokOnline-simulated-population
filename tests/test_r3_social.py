@@ -193,6 +193,95 @@ class Conversation(Base):
         c.close()
 
 
+class Party(Base):
+    def state(self, t, members=(), leader=''):
+        return {'type': 'party_state', 'joined': bool(members), 'party': 'Nilo group' if members else '',
+                'leader': leader, 'members': list(members), 'online': list(members), 't': t}
+
+    def test_leader_creates_then_invites_a_peer_that_talked(self):
+        t = self.clock.t
+        r = self.c.step([self.state(t), seen('Tarin', t)])
+        self.assertEqual(r['action'], 'say')  # the greeting comes first; Tarin has not spoken yet
+        self.clock.t += 1
+        self.assertIsNone(self.c.step([self.done(r)]))
+        self.clock.t += 2
+        r = self.c.step([chat('Tarin', 'Hi Nilo!', self.clock.t)])
+        self.assertEqual((r['action'], r['name']), ('party_create', 'Nilo group'))
+        self.clock.t += 1
+        self.assertIsNone(self.c.step([self.done(r)]))
+        self.clock.t += 1
+        r = self.c.step([self.state(self.clock.t, ['Nilo'], 'Nilo')])
+        self.assertEqual((r['action'], r['to']), ('party_invite', 'Tarin'))
+        self.clock.t += 1
+        self.assertIsNone(self.c.step([self.done(r, ok=False)]))  # too far: retried once near
+        self.clock.t += RETRY_S
+        r = self.c.step([])
+        self.assertEqual(r['action'], 'party_invite')
+        self.clock.t += 1
+        self.c.step([self.done(r)])
+        self.clock.t += 5
+        self.assertIsNone(self.c.step([self.state(self.clock.t, ['Nilo', 'Tarin'], 'Nilo')]))
+        self.clock.t += 120
+        self.assertIsNone(self.c.step([]))
+        self.assertTrue(self.c.in_party('Tarin'))
+
+    def test_invite_blocked_by_the_plugin_gap_is_retried_in_seconds(self):
+        t = self.clock.t
+        self.c.step([self.state(t, ['Nilo'], 'Nilo'), seen('Tarin', t)])  # greeting in flight
+        self.c.inflight = None
+        self.clock.t += 1
+        r = self.c.step([chat('Tarin', 'Hi Nilo!', self.clock.t)])
+        self.assertEqual(r['action'], 'party_invite')
+        self.clock.t += 1
+        self.c.step([self.done(r, ok=False, error='rate limit: too soon')])
+        self.clock.t += RETRY_S
+        self.assertEqual(self.c.step([])['action'], 'party_invite')
+
+    def test_follower_accepts_only_the_known_leaders_party(self):
+        c = self.controller(me='Tarin')
+        try:
+            t = self.clock.t
+            invite = lambda name: {'type': 'party_invite', 'party': name, 't': self.clock.t}
+            r = c.step([self.state(t), invite('Nilo group')])
+            self.assertEqual((r['action'], r['party'], r['accept']), ('party_reply', 'Nilo group', True))
+            self.clock.t += 6
+            c.step([self.done(r)])
+            r = c.step([invite('Evil group')])
+            self.assertEqual((r['action'], r['accept']), ('party_reply', False))
+            self.clock.t += 6
+            c.step([self.done(r)])
+            r = c.step([self.state(self.clock.t, ['Nilo', 'Tarin'], 'Nilo'), invite('Nilo group')])
+            self.assertFalse(r['accept'])  # already in a party
+            self.clock.t += 6
+            c.step([self.done(r)])
+            stale = invite('Nilo group')
+            self.clock.t += 51
+            self.assertIsNone(c.step([stale]))
+            # the follower never creates or invites, even after the leader talked to it
+            self.clock.t += 1
+            c.step([self.state(self.clock.t), seen('Nilo', self.clock.t), chat('Nilo', 'Hi Tarin!', self.clock.t)])
+            for _ in range(5):
+                self.clock.t += 7
+                r = c.step([])
+                self.assertFalse(r and r['action'].startswith('party_'), r)
+                if r:
+                    c.step([self.done(r)])
+        finally:
+            c.close()
+
+    def test_no_invite_without_known_membership_or_as_a_plain_member(self):
+        t = self.clock.t
+        self.c.step([seen('Tarin', t), chat('Tarin', 'Hi Nilo!', t)])
+        self.clock.t += 30
+        r = self.c.step([])
+        self.assertFalse(r and r['action'].startswith('party_'), r)
+        if r:
+            self.c.step([self.done(r)])
+        self.clock.t += 30
+        r = self.c.step([self.state(self.clock.t, ['Nilo', 'Zed'], 'Zed')])
+        self.assertFalse(r and r['action'].startswith('party_'), r)
+
+
 class Privacy(Base):
     def test_no_prompt_carries_the_other_bots_memory(self):
         nilo = self.controller(talker=True, me='Nilo')
@@ -212,7 +301,7 @@ class Privacy(Base):
 class Drafts(unittest.TestCase):
     def test_validate_line(self):
         self.assertEqual(validate_line('{"text": "  Hi   there  "}'), 'Hi there')
-        for bad in ('{"text": "@warp prontera"}', '{"text": ""}', '{"text": "' + 'x' * 101 + '"}',
+        for bad in ('{"text": "@warp prontera"}', '{"text": ""}', '{"text": "' + 'x' * 81 + '"}',
                     '{"text": "caf\\u00e9"}', '{"text": "a", "extra": 1}', 'not json'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_line(bad)

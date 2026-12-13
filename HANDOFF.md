@@ -35,8 +35,9 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - No demostrados en vivo: ≥ 4 h, muerte nueva con reaparición, r1_flee sin alas, recarga y equipo desde el lote B.
 - Verificar procesos, servicios y recursos antes de cualquier ejecución.
 ## Próxima acción
-R3 en curso (docs/R3_DESIGN.md). S0–S3 cerrados (S3: conversación de 6 líneas con Gemma en 104 s vía
-`scripts/r3_pair.py --goal conversation`). Siguiente: S4 (grupo: invitar/aceptar), con objetivo `party` en r3_pair. Nilo sigue con field.json = prt_fild08 (decisión `operator`).
+R3 en curso (docs/R3_DESIGN.md). S0–S4 cerrados (S4: grupo formado en 99 s; 10 min cazando en grupo, Tarin 155 % y
+Nilo 81 % de sus kills/h en solitario). Siguiente: S5 (necesidad + trato conciliado), objetivo `deal` en r3_pair.
+Ahora no hay grupo (la prueba lo deshizo con --leave-party). Nilo sigue con field.json = prt_fild08 (decisión `operator`).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
 docs/CURRENT_STATE.md; docs/ROADMAP.md; docs/ARCHITECTURE.md; docs/research/AUDIT-2026-12.md.

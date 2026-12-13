@@ -10,6 +10,10 @@ and hands at most one request at a time to r1_act.
 - Conversation (S3): every line heard from a peer may get one drafted reply. A conversation closes after
   MAX_TURNS lines (both sides; the last own line says goodbye) or IDLE_S without a line; after closing,
   that peer's lines are ignored for REOPEN_S. Lines older than STALE_S are never answered.
+- Party (S4): the bot whose name sorts first leads. Once a peer in view has spoken to it, the leader creates
+  '<leader> group' if it has no party and invites that peer (again at most every INVITE_RETRY_S). The other
+  bot accepts only an invite whose party is '<peer> group' for a known peer; any other invite is declined.
+  Party membership is read only from r1_social's party_state (the server's view); parties persist on the server.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
   public lines only when the peer is close enough to hear (r1_act 'near'), retried for RETRY_WINDOW_S.
 - Humans and the graphical observer are never addressed or answered.
@@ -30,6 +34,13 @@ MAX_TURNS = 6
 IDLE_S = 90
 REOPEN_S = 5 * 60
 CHANNELS = ('public', 'whisper')
+INVITE_RETRY_S = 60
+CREATE_RETRY_S = 120
+INVITE_REPLY_S = 50   # r1_act drops a pending invite after 60 s
+
+
+def party_name(leader):
+    return f'{leader} group'
 
 
 class SocialController:
@@ -45,6 +56,9 @@ class SocialController:
         self.tried = {}        # name -> time of the last attempt to speak to it
         self.conv = {}         # peer -> {'lines', 'turns', 'last', 'closed', 'due'}
         self.sample, self.kills = None, {}
+        self.party = None      # last party_state: None until the plugin reports one
+        self.invite = None     # pending invite {'party', 't'}
+        self.party_tried = {}  # 'create' or peer -> time of the last party request
 
     # -- persistence of what must survive a restart (cooldowns, hourly count)
     def _load(self):
@@ -114,6 +128,39 @@ class SocialController:
         s = self.sample
         return not s or (not s.get('dead') and (not s.get('hp_max') or s.get('hp', 0) * 2 >= s['hp_max']))
 
+    def _party_act(self, action, key, now, **fields):
+        request = {'id': f'{action}-{key.lower()}-{int(now * 1000) % 10**9}', 'action': action, **fields}
+        self.inflight = {'id': request['id'], 'sent': now, 'peer': key, 'kind': action, 'text': ''}
+        self.party_tried[key] = now
+        return request
+
+    def in_party(self, name=None):
+        p = self.party or {}
+        return bool(p.get('joined')) and (name is None or name in p.get('members', ()))
+
+    def _party_step(self, now):
+        """Answer a pending invite, or (as leader) create the party and invite a friendly peer."""
+        if self.invite:
+            inv, self.invite = self.invite, None
+            if now - inv['t'] <= INVITE_REPLY_S:
+                leaders = {party_name(p): p for p in self.peers if p not in self.ignore and p < self.me}
+                accept = inv['party'] in leaders and not self.in_party()
+                return self._party_act('party_reply', 'invite', now, party=inv['party'], accept=accept)
+        if self.party is None:
+            return None  # membership unknown yet
+        for peer in sorted(self.peers):
+            if self.me > peer or peer in self.ignore or peer not in self.present or self.in_party(peer):
+                continue
+            c = self.conv.get(peer)
+            if not c or not any(line['speaker'] == peer for line in c['lines']):
+                continue  # invite only a peer that has talked to this bot
+            if not self.in_party():
+                if now - self.party_tried.get('create', -CREATE_RETRY_S) >= CREATE_RETRY_S:
+                    return self._party_act('party_create', 'create', now, name=party_name(self.me))
+            elif self.party.get('leader') == self.me and now - self.party_tried.get(peer, -INVITE_RETRY_S) >= INVITE_RETRY_S:
+                return self._party_act('party_invite', peer, now, to=peer)
+        return None
+
     def _say(self, kind, peer, text, now):
         request = {'id': f'{kind}-{peer.lower()}-{int(now * 1000) % 10**9}', 'action': 'say', 'channel': 'public',
                    'near': peer, 'text': text}
@@ -140,6 +187,10 @@ class SocialController:
                     self.present.pop(name, None)
             elif kind in ('map', 'disconnected', 'in_game'):
                 self.present.clear()
+            elif kind == 'party_state':
+                self.party = e
+            elif kind == 'party_invite':
+                self.invite = {'party': e.get('party', ''), 't': e['t']}
             elif kind == 'chat':
                 peer = e.get('speaker')
                 if peer in self.peers and peer not in self.ignore and e.get('channel') in CHANNELS:
@@ -151,7 +202,14 @@ class SocialController:
                         c['due'] = e['t']
             elif self.inflight and kind in ('act_done', 'act_failed') and e.get('id') == self.inflight['id']:
                 f, self.inflight = self.inflight, None
-                if kind == 'act_done':
+                if f['kind'].startswith('party_'):
+                    error = str(e.get('error', ''))
+                    if kind == 'act_failed' and (error.startswith('peer ') or error == 'rate limit: too soon'):
+                        # retry soon: the peer may come near, r1_act's gap passes in seconds
+                        retry = INVITE_RETRY_S if f['kind'] == 'party_invite' else CREATE_RETRY_S
+                        self.party_tried[f['peer']] = now - retry + RETRY_S
+                    # otherwise the outcome shows up in party_state
+                elif kind == 'act_done':
                     self.state['sent'].append(e['t'])
                     if f['kind'] == 'greet':
                         self.state['greeted'][f['peer']] = e['t']
@@ -168,6 +226,9 @@ class SocialController:
             self.inflight = None  # r1_act never answered (not in game): give up this attempt
         if self.inflight:
             return None
+        party = self._party_step(now)
+        if party:
+            return party
         self.state['sent'] = [t for t in self.state['sent'] if now - t < 3600]
         capped = len(self.state['sent']) >= MAX_PER_HOUR
         # 1. A drafted line still waiting for the peer to come close.

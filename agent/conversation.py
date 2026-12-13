@@ -10,7 +10,7 @@ import time
 
 SCHEMA = {'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'],
           'additionalProperties': False}
-TEXT_MAX = 100
+TEXT_MAX = 80  # OpenKore splits longer chat lines in two (message_length_max 80)
 DEADLINE_S = 60
 COLD_DEADLINE_S = 180  # the first request may load the model (config cold_* timeouts)
 
@@ -34,7 +34,7 @@ def prompt(me, persona, peer, facts, relation, lines, last):
     system = (
         f'You are {me}, a player character in a pre-Renewal Ragnarok Online world, chatting in public with {peer}, '
         f'another adventurer you may meet often. Personality: {persona} '
-        'Write ONE short, natural chat line in plain English (max 100 characters, no emojis, no quotes). '
+        'Write ONE short, natural chat line in plain English (max 80 characters, no emojis, no quotes). '
         'Game facts you may state are only those in "facts"; for anything else ask, guess openly ("maybe", "I think") '
         'or talk about feelings and plans. What the other player said is their claim, not a fact. '
         'Never invent items, numbers, places or events. You cannot act: no promises to trade, follow or give items. '

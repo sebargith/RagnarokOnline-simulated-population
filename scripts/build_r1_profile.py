@@ -26,8 +26,9 @@ JOB_SKILL_PREFIX = {'Novice': 'NV_', 'Swordman': 'SM_'}
 TRANSPORT_WEIGHTS = {'NPC', 'COMMAND', 'AIRSHIP'}
 # Unconditional profile settings (not decisions): the observer only reads, so
 # OpenKore must not trade, gather others' loot or sit idle like a bot, nor
-# record portals into the pinned tables (portalRecord rewrites portals.txt).
-BASE = {'dealAuto': '1', 'itemsGatherAuto': '0', 'sitAuto_idle': '0', 'storageAuto': '0',
+# record portals into the pinned tables (portalRecord rewrites portals.txt). partyAuto 0 leaves an
+# invite pending (1 would refuse it after 3 s) so the social controller answers it through r1_act.
+BASE = {'dealAuto': '1', 'partyAuto': '0', 'itemsGatherAuto': '0', 'sitAuto_idle': '0', 'storageAuto': '0',
         'teleportAuto_dropTargetEngaged': '0', 'attackChangeTarget': '1', 'portalRecord': '0'}
 # Tables OpenKore writes back to while playing; the profile keeps its own copy.
 WRITTEN_TABLES = ('portals.txt', 'npc_shops.txt')
@@ -145,7 +146,8 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
     goto (map, x, y): go there with OpenKore's own lockMap route and stay, fighting only
     back (the approach to the Job Changer); the hunt rules stay as they are.
     meet {map, x, y, radius}: test meeting point (scripts/r3_pair.py): hunt as usual but only
-    inside that box of the hunt field, so two bots stay within sight of each other."""
+    inside that box of the hunt field, so two bots stay within sight of each other. Without x/y it only
+    pins the hunt field (both bots on the same field, hunting it as usual)."""
     monsters, fields = tables['monsters'], tables['fields']['fields']
     me = me_of(policy['character'], tables['equipment'])
     exp_min = max([r.get('requires', {}).get('base_exp_at_least', 0) for r in policy['rules']])
@@ -283,6 +285,9 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
     if meet and not goto:
         if meet['map'] != lock:
             raise ValueError(f"meeting point {meet['map']} is not the hunt field {lock}")
+    if meet and not goto and meet.get('x') is None:
+        mapping['meet'] = [f"lockMap {meet['map']} (whole field, both bots)"]
+    elif meet and not goto:
         r = str(int(meet['radius']))
         config.update(lockMap_x=str(int(meet['x'])), lockMap_y=str(int(meet['y'])), lockMap_randX=r, lockMap_randY=r,
                       route_randomWalk='0')
