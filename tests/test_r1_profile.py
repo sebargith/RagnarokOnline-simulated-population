@@ -137,7 +137,7 @@ class FieldOptions(unittest.TestCase):
             self.assertGreater(o['exp_per_hit'], 0)
         best = [o['score'] for o in opts[:r1.OPTIONS_MAX]]
         self.assertEqual(best, sorted(best, reverse=True))
-        from agent.goal_planner import field_prompt_option
+        from agent.field_planner import field_prompt_option
         field_prompt_option(opts[0])  # what the planner sees
 
 

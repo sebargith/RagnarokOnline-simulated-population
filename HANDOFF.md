@@ -14,9 +14,9 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - Tanda ≥ 4 h aparcada por el usuario; no bloquear R3 con más grind individual.
 - Sin premios, spawns ni GM para los bots; identidades, memorias y observaciones aisladas.
 - Planner Groq gpt-oss-120b, respaldo Gemma 4 12B local. Sin monitor LLM durante pruebas largas.
-- P5 antiguo congelado (runtime/p5/FROZEN.json). m1_bridge solo para pasos irreversibles.
+- Código P2/P5/M/P4 borrado (lote D; en Git hasta bba4b7b). m1_bridge sigue, solo para pasos irreversibles.
 - rAthena/MariaDB se arrancan con scripts/m1.py de la RAÍZ (el del checkout no resuelve vendor).
-- Lotes D (archivar código congelado) y G (limpieza del repo) requieren OK del usuario.
+- R3 aprobado: chat en inglés; entre compañeros de grupo se regala el excedente. Lote G requiere OK del usuario.
 ## Pendientes
 - R3/E5 sin empezar. E4 (refinado) opcional. P4 (búsqueda web) sin integrar.
 - No demostrados en vivo: ≥ 4 h, muerte nueva con reaparición, r1_flee sin alas, recarga y equipo desde el lote B.

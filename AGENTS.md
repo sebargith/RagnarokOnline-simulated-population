@@ -38,7 +38,7 @@ Build a persistent community of believable AI players on a classic/pre-Renewal R
 ## Read when relevant
 
 - [README](README.md): entry point and verified operating commands.
-- [Architecture](docs/ARCHITECTURE.md): current R2 main path, components, frozen code and environment.
+- [Architecture](docs/ARCHITECTURE.md): current R2 main path, components, retired code and environment.
 - [Roadmap](docs/ROADMAP.md): track glossary (M/P/R/E), what is done, R3 scope and acceptance.
 - [Current state](docs/CURRENT_STATE.md): verified facts only, open risks, next action; read when resuming.
 - [User guide](docs/USER_GUIDE.txt): how to steer the project and request a handoff; no status list.

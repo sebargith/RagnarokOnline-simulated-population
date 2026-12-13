@@ -4,8 +4,6 @@ from pathlib import Path
 import unittest
 from agent.dialogue import Dialogue, PUBLIC_TOPICS, validate_reply
 from agent.memory import Memory
-from agent.routine import Routine
-from test_m3_routine import FakeBridge
 
 
 class Service:
@@ -44,27 +42,6 @@ class DialogueTests(unittest.TestCase):
             dialogue.close()
             memory.close()
 
-    def test_pending_or_failed_inference_does_not_block_movement(self):
-        with tempfile.TemporaryDirectory() as directory:
-            memory = Memory(Path(directory)/'memory.sqlite', 'agent')
-            service = Service()
-            dialogue = Dialogue(memory, {}, {}, service=service)
-            bridge = FakeBridge()
-            routine = Routine(memory, bridge)
-            dialogue.ask('hello', bridge.session)
-            routine.next_at = 0
-            routine.tick()
-            self.assertEqual(len(bridge.sent), 1)
-            self.assertIsNone(dialogue.poll(bridge.session))
-            service.future.set_result({'error': 'TimeoutError'})
-            self.assertIn('error', dialogue.poll(bridge.session))
-            request_id = bridge.sent[0][1]['request_id']
-            routine.observe({'agent_id': 'agent', 'id': 'ack', 'session': bridge.session, 'kind': 'action_result', 'data': {'request_id': request_id, 'status': 'completed'}})
-            routine.next_at = 0
-            routine.tick()
-            self.assertEqual(len(bridge.sent), 2)
-            dialogue.close()
-            memory.close()
 
     def test_invalid_output_is_rejected(self):
         for value in ('hello', '{}', '{"text":"@warp"}', '{"text":"ok","action":"move"}', '{"text":"line\\nnext"}'):

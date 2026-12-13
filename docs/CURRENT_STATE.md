@@ -23,8 +23,8 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
   sesión y botón «Ver en el juego» (mapa real con el bot, su ruta, monstruos, jugadores y NPC; plugin `r1_live`).
 - **Servicios:** rAthena y MariaDB arrancados el 2026-12-12 con `scripts/m1.py start` de la **raíz**
   (el `m1.py` de este checkout busca `vendor/` aquí; ver auditoría O1). Verificar antes de usar.
-- **Congelado** (se conserva, no se relanza): ciclo P2/P5 (`runtime/p5/FROZEN.json`), viaje propio (`M1Travel`, `agent/walk.py`),
-  exploración, abastecimiento propio y curación del puente. `m1_bridge` solo para pasos irreversibles.
+- **Retirado** (lote D, 2026-12-12): el Python de P2/P5, demos M1–M4 y P4 se borró (en Git hasta bba4b7b; ver
+  [ARCHITECTURE](ARCHITECTURE.md#código-retirado-lote-d-2026-12-12)). `m1_bridge` sigue, solo para pasos irreversibles.
 
 ## Resultados verificados (resumen)
 
@@ -47,5 +47,5 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
 
 ## Siguiente
 
-Diseño R3 propuesto en [R3_DESIGN](R3_DESIGN.md) (lote F): espera aprobación y tres decisiones del usuario (idioma del chat,
-regalar o vender, alcance de S0). Los lotes D (archivar código congelado) y G (limpieza del repositorio) esperan OK.
+R3 aprobado ([R3_DESIGN](R3_DESIGN.md)): chat en inglés, regalo de excedente entre compañeros de grupo. S0 en curso:
+lote D hecho; faltan quitar el estado global `WHO` de `run_r1.py` y el límite de inferencia compartido. Lote G espera OK.

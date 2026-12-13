@@ -1,6 +1,6 @@
 # Diseño R3 — dos agentes que se perciben y cooperan
 
-Estado: **propuesta (lote F de la auditoría), pendiente de aprobación.** Nada de esto está implementado.
+Estado: **aprobado por el usuario el 2026-12-12** (lote F de la auditoría). En implementación desde S0.
 Base: camino R2 ([ARCHITECTURE](ARCHITECTURE.md)), alcance en [ROADMAP](ROADMAP.md#siguiente-r3--dos-agentes-que-se-perciben-y-cooperan),
 huecos en [AUDIT-2026-12](research/AUDIT-2026-12.md) sección 6.
 
@@ -65,7 +65,7 @@ hace imposible la conversación entre bots. Se conserva su regla de aislamiento.
 
 | Paso | Entrega | Prueba |
 |---|---|---|
-| S0 | Quitar el estado global `WHO` de `run_r1.py` (parte del lote D) y el límite de inferencia compartido | Suite; dos supervisores a la vez 10 min sin interferencia |
+| S0 | Borrar el código congelado (lote D), quitar el estado global `WHO` de `run_r1.py` y el límite de inferencia compartido | Suite; dos supervisores a la vez 10 min sin interferencia |
 | S1 | `r1_social` + panel | Dos bots en el mismo campo: cada uno registra al otro (`seen`) y el chat de prueba |
 | S2 | `r1_act say` con límites; saludo con plantilla (sin LLM) | Se saludan una vez; ningún bucle |
 | S3 | Diálogo con Gemma y memoria de relaciones | 15 min: conversaciones cerradas por el controlador, ≤ 6 turnos |
@@ -88,8 +88,12 @@ hace imposible la conversación entre bots. Se conserva su regla de aislamiento.
 
 Tres o más bots, mercado con precios (E5 completo), chat con jugadores humanos, gremios, PvP, búsqueda web.
 
-## Decisiones que necesito del usuario
+## Decisiones del usuario (2026-12-12)
 
-1. **Idioma del chat entre bots:** español o inglés (el servidor y los nombres son en inglés).
-2. **Regalar o vender:** en S5, ¿el bot da su excedente gratis al compañero o lo cobra a precio de tienda NPC?
-3. **Orden:** ¿S0 incluye todo el lote D (archivar el código congelado) o solo quitar `WHO` y el límite compartido?
+1. **Idioma del chat entre bots: inglés.** Prompts, plantillas y validación de respuestas en inglés.
+2. **Regalar o vender: a criterio del diseño.** Elegido: entre miembros del mismo grupo se **regala el excedente**
+   (sobre el umbral propio, nunca equipo puesto) y la memoria de relaciones registra lo dado y recibido; si la
+   reciprocidad queda muy desequilibrada (p. ej. 3 ayudas sin devolución), el bot deja de ofrecer y solo responde a
+   peticiones explícitas. Vender exige precios y negociación: queda para E5.
+3. **Código congelado: borrarlo** si no sirve. S0 incluye el lote D como borrado (no archivo): todo lo que ningún punto
+   de entrada vigente alcanza ni R3 reutiliza. La historia queda en Git; `runtime/` no se toca.

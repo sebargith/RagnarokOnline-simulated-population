@@ -7,7 +7,6 @@ import unittest
 from unittest.mock import patch
 
 from scripts.install_first_job import install
-from agent.solo_cycle import SoloCycle
 from test_p5_build import snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,38 +57,6 @@ print JSON::PP->new->encode({
         self.assertEqual(json.loads(result.stdout), ['waiting', 'resolved', 'wrong_map_or_npc',
                                                      'npc_name_timeout', 'npc_actor_changed'])
 
-    def test_training_resumes_without_replacing_prior_goal(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'state.json'
-            c = SoloCycle(path)
-            c.state.update(status='complete', reason='confirmed_kill_goal', kills=6, goal_kills=6)
-            c.save()
-            self.assertTrue(c.train_first_job())
-            resumed = SoloCycle(path)
-            self.assertFalse(resumed.train_first_job())
-            self.assertEqual(resumed.state['previous_goal']['kills'], 6)
-            self.assertEqual(resumed.state['goal_kills'], 6)
-            self.assertEqual(resumed.state['status'], 'active')
-            resumed.block('unknown_effect')
-            with self.assertRaises(RuntimeError): resumed.train_first_job()
-
-    def test_first_job_waits_for_level_and_spent_points(self):
-        for level, points in ((9, 0), (10, 1)):
-            with self.subTest(level=level, points=points), tempfile.TemporaryDirectory() as directory:
-                c = SoloCycle(Path(directory) / 'state.json', p5={'build': {'target_class': 'Swordman'},
-                    'tables': {'monsters': {}, 'fields': {}}, 'equipment': {}})
-                c.progress_action = lambda snap: None
-                c.supply = lambda snap: {'go': False}
-                c.state['macro_goal'] = 'train_first_job'
-                c.state['field']['id'] = 'prt_fild08'
-                snap = snapshot(points_skill=points)
-                snap.update(executor='openkore_route', recovery='none', hp=40, hp_max=40,
-                            map='prt_fild08', position={'x': 100, 'y': 100}, monsters=[],
-                            explore_candidates=[{'x': 110, 'y': 100}])
-                snap['level']['job'] = level
-                with patch('agent.solo_cycle.hunting.viable_targets', return_value=set()):
-                    self.assertEqual(c.plan(snap)['type'], 'navigate')
-                self.assertEqual(c.state['phase'], 'hunt')
 
     def test_npc_is_restricted(self):
         text = (ROOT / 'config/npc/first-job-changer.txt').read_text()
@@ -116,28 +83,6 @@ print JSON::PP->new->encode({
                 install(root, source)
             self.assertEqual(target.read_bytes(), b'user data')
             self.assertEqual(conf.read_bytes(), first)
-
-    def test_cycle_routes_then_blocks_uncertain_without_replay(self):
-        with tempfile.TemporaryDirectory() as directory:
-            cycle = SoloCycle(Path(directory) / 'state.json', p5={'build': {'target_class': 'Swordman'}})
-            cycle.progress_action = lambda snap: None
-            snap = snapshot()
-            snap.update(executor='openkore_route', recovery='none', hp=40, hp_max=40,
-                        map='prt_fild08', position={'x': 100, 'y': 100})
-            snap['level']['job'] = 10
-            travel = cycle.plan(snap)
-            self.assertEqual(travel['type'], 'travel')
-            self.assertEqual(travel['map'], 'prontera')
-            cycle.prepare(travel, 'c1', 's')
-            cycle.result({'request_id': 'c1', 'status': 'completed', 'reason': 'arrived'})
-            snap.update(map='prontera', position={'x': 153, 'y': 192})
-            action = cycle.plan(snap)
-            self.assertEqual(action, {'type': 'first_job', 'job': 'Swordman', 'timeout_s': 40})
-            cycle.prepare(action, 'c2', 's')
-            cycle.result({'request_id': 'c2', 'status': 'unknown', 'reason': 'job_change_unconfirmed'})
-            self.assertEqual(cycle.state['status'], 'blocked')
-            self.assertEqual(cycle.state['inflight']['request_id'], 'c2')
-            self.assertIsNone(cycle.plan(snap))
 
 
 if __name__ == '__main__':

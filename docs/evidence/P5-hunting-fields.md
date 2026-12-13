@@ -50,12 +50,12 @@ Las dos tablas las genera [build_p5_hunting.py](../../scripts/build_p5_hunting.p
 
 ### Planner y runner
 
-- **`FieldPlanner`** ([goal_planner.py](../../agent/goal_planner.py)):
+- **`FieldPlanner`** (goal_planner.py (`agent/goal_planner.py`, borrado el 2026-12-12; en Git hasta bba4b7b)):
   - esquema cerrado con `field_id` del enum y motivo de ≤ 200 caracteres;
   - el prompt (unos 2000 caracteres) no lleva el nombre del personaje;
   - una petición cada vez, con plazo;
   - si falla, vence o la respuesta no es válida, se mantiene el campo.
-- **`SoloCycle`** ([solo_cycle.py](../../agent/solo_cycle.py)):
+- **`SoloCycle`** (solo_cycle.py (`agent/solo_cycle.py`, borrado el 2026-12-12; en Git hasta bba4b7b)):
   - caza en `field.id` en lugar del `prt_fild08` fijo; los checkpoints antiguos lo conservan;
   - en la fase `hunt` aplica primero `build_policy.next_action`;
   - un `failed` o `rejected` de stat, habilidad o equipo pausa la build hasta el siguiente nivel; un `unknown` bloquea sin reenviar;

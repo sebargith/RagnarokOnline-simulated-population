@@ -34,7 +34,7 @@ Fecha: 2026-10-31. Rama `codex/single-agent-plan`; implementación `a8052d5`.
   - deja en paz las ranuras con objetos desconocidos y no toca los accesorios.
 - **Builds** [p5-builds.json](../../config/p5-builds.json): `novice-swordman`, `novice-archer` y
   `novice-thief`, todas con NV_BASIC 9 primero.
-- **Macro-meta** `BuildPlanner` / `apply_build` en [goal_planner.py](../../agent/goal_planner.py):
+- **Macro-meta** `BuildPlanner` / `apply_build` en goal_planner.py (`agent/goal_planner.py`, borrado el 2026-12-12; en Git hasta bba4b7b):
   - el esquema solo admite ids de la lista y un motivo de ≤ 200 caracteres;
   - el prompt lleva solo hechos del juego, sin el nombre del personaje;
   - un fallo, un vencimiento o una respuesta inválida conservan la build;

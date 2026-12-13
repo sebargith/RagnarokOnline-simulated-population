@@ -167,16 +167,6 @@ class WalkZoneTests(unittest.TestCase):
         self.assertGreater(budget('prontera', (104, 51), 'izlude', (93, 104)), budget('prontera', (104, 51), 'prt_fild08', (178, 367)))
         self.assertIsNone(budget('prt_castle', (199, 0), 'prontera', (104, 51)))
 
-    def test_cycle_walks_inside_the_map_with_navigate(self):
-        from agent.solo_cycle import SoloCycle
-        import tempfile
-        with tempfile.TemporaryDirectory() as d:
-            c = SoloCycle(Path(d)/'state.json', 1, None, 'Nilo')
-            snap = {'map': 'prt_fild00', 'position': {'x': 142, 'y': 250}}
-            self.assertEqual(c.go(snap, 'prt_fild00', {'x': 28, 'y': 136}),
-                             {'type': 'navigate', 'map': 'prt_fild00', 'x': 28, 'y': 136, 'timeout_s': 72})
-            snap = {'map': 'prt_castle', 'position': {'x': 199, 'y': 0}}
-            self.assertEqual(c.go(snap, 'prontera', {'x': 104, 'y': 51})['timeout_s'], 150)  # Bridge rejects it.
 
     @unittest.skipUnless(os.environ.get('RA_SLOW'), 'slow (~15 s, vendor Perl): set RA_SLOW=1')
     def test_regeneration_is_identical(self):

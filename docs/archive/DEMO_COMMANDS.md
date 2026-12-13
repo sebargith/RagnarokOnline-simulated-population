@@ -1,6 +1,7 @@
 # Comandos de las demos M2–M4 y P1–P5 (histórico)
 
-Sacados del README el 2026-12-12. Sirven para reproducir evidencia antigua; no son el camino principal
+Sacados del README el 2026-12-12. Los scripts de estas demos se borraron ese mismo día (lote D): para
+reproducir algo, `git checkout bba4b7b`. No son el camino principal
 (ver [README](../../README.md)). Varios scripts suponen `runtime/` y `vendor/` junto al checkout.
 
 ## Local inference benchmark (M2)
@@ -23,7 +24,7 @@ With SearXNG and Ollama running, this command was verified:
 & .\.venv\Scripts\python.exe scripts/ask_9b.py 'Search the web for the iRO Wiki Prontera page and tell me its URL.'
 ```
 
-The endpoint and limits are in [web-search configuration](../../config/web-search.json). SearXNG needs no API key, but sends public queries to its configured internet search engines. If the local service is unavailable, the turn reports the failure. M3 separately integrates a fixed public query through a worker that receives no private context; its narrow relevance filter is not a general search-quality guarantee.
+The endpoint and limits are in web-search configuration (`config/web-search.json`, borrado el 2026-12-12; en Git hasta bba4b7b). SearXNG needs no API key, but sends public queries to its configured internet search engines. If the local service is unavailable, the turn reports the failure. M3 separately integrates a fixed public query through a worker that receives no private context; its narrow relevance filter is not a general search-quality guarantee.
 
 ## Model roles and planner evaluation (P5 step 1)
 

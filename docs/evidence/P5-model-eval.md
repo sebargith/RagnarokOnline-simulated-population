@@ -24,10 +24,10 @@ actual ([model-roles](../../config/model-roles.json)). Elige el usuario.
   `D:/Ragnarok Agents/runtime/secrets/model-keys.env` (ruta `key_file`, relativa
   a la carpeta runtime, fuera de Git). Valor vacío = candidato no disponible. El
   valor nunca se devuelve, registra ni guarda.
-- [state_report.py](../../agent/state_report.py): hechos de estado deterministas
+- state_report.py (`agent/state_report.py`, borrado el 2026-12-12; en Git hasta bba4b7b): hechos de estado deterministas
   desde una observación propia y el checkpoint; el modelo solo los redacta.
-- Banco reproducible [p5-planner-bench.json](../../fixtures/p5-planner-bench.json)
-  generado por [build_p5_bench.py](../../scripts/build_p5_bench.py) con el código
+- Banco reproducible p5-planner-bench.json (`fixtures/p5-planner-bench.json`, borrado el 2026-12-12; en Git hasta bba4b7b)
+  generado por build_p5_bench.py (`scripts/build_p5_bench.py`, borrado el 2026-12-12; en Git hasta bba4b7b) con el código
   real (`GoalPlanner.request`, elección de tema de `mechanics_lookup`, informe de
   estado) sobre checkpoints y observaciones grabados de P3 (hashes en el fixture).
   13 casos: 6 de metas (completa, activa, activa pidiendo otra, acción pendiente,

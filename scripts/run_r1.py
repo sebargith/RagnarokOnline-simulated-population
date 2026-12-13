@@ -45,8 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from agent.build_policy import hunt_rule
 from scripts import m1, build_r1_profile
-from scripts.bench_m2 import ram_sample
-from scripts.prepare_m4 import bind_runtime
+from scripts.sysinfo import ram_sample
 
 # Per character: login, bridge port, client name, runtime dir, secrets, policy and
 # the registries of other profiles on the same account (never run two at once).
@@ -87,6 +86,14 @@ def default_policy():
 def same_account(runtime):
     """Registered clients of other profiles on this account."""
     return [n for n in CHARACTERS[WHO]['same_account'] if (runtime.resolve()/n).exists()]
+
+
+def bind_runtime(runtime):
+    """Point scripts/m1.py at the shared workspace (vendor/ and runtime/ beside this checkout's parent)."""
+    base = runtime.resolve().parent
+    m1.ROOT, m1.RUN, m1.VENDOR = base, runtime.resolve(), base/'vendor'
+    m1.RA, m1.OK = m1.VENDOR/'rathena', m1.VENDOR/'openkore'
+    m1.DB, m1.PERL = m1.VENDOR/'mariadb/bin', m1.VENDOR/'strawberry-perl'
 
 
 def paths(runtime):
@@ -179,7 +186,7 @@ class FieldChoice:
     """One field decision at a time: validated options, one planner request, and a
     deterministic answer when the planner fails, is late or is off."""
     def __init__(self, runtime, service=None):
-        from agent.goal_planner import FieldPlanner
+        from agent.field_planner import FieldPlanner
         self.runtime, self.service = runtime, service
         self.planner = FieldPlanner(service, who=WHO) if service else None
         self.pending = None

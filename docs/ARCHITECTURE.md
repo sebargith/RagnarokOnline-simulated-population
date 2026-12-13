@@ -48,12 +48,18 @@ run_r1.py (supervisor, 1 por personaje) ──reload──▶ OpenKore auto + pl
 Si ambos rechazan, se usa la política local determinista. Coste ≈ 1 k tokens por decisión de campo.
 El Qwen 9B de las demos M3/M4 ya no está en el camino principal.
 
-## Congelado (se conserva con sus pruebas, no se relanza)
+## Código retirado (lote D, 2026-12-12)
 
-Rutas propias (`M1Travel`, `agent/walk.py`, `config/walk-zones.json` como comprobación cruzada), exploración
-(`M1Explore`, `solo_cycle`), abastecimiento propio (`p2_supply`, `M1Supply`), `recovery_tick`/`M1Healing`,
-ciclos `run_p2_cycle`/`run_p5_background` (`runtime/p5/FROZEN.json`). `run_r1.py` aún importa parte de ese
-código; archivarlo es el lote D de la auditoría (requiere OK).
+Por decisión del usuario se **borró** (no archivó) el Python que ningún punto de entrada vigente alcanzaba: ciclos
+P2/P5 (`solo_cycle`, `run_p2_cycle`, `run_p5_background`), tutorial, demos M1–M4, evaluación del 9B y la búsqueda
+web P4 (`web_turn`, `mechanics`), con sus tests y configuración. Queda en Git hasta el commit bba4b7b.
+`run_r1.py` ya no importa nada de eso (`agent/field_planner.py`, `scripts/sysinfo.py`).
+
+Se conserva: `agent/walk.py` + `config/walk-zones.json` (alcanzabilidad que usa `hunting.field_options`), los
+generadores de tablas (`scripts/build_p5_*.py`, `build_walk_zones.py`), `install_first_job.py`, y `memory`,
+`dialogue`, `trade`, `roles` para R3. El puente Perl (`m1_bridge.pl` y `bridge/lib/M1*.pm`) sigue entero: solo lo usa
+el cambio de clase, que es irreversible y ya no se puede volver a probar en vivo; se recorta cuando `r1_act` (R3) lo
+sustituya.
 
 ## Regla de primera clase
 

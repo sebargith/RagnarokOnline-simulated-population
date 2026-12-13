@@ -12,7 +12,7 @@ Guía anterior, con su lista de estados: docs/archive/USER_GUIDE-2026-11.txt.
 2. Dirigir
    - Una tarea a la vez, con resultado comprobable: "haz el lote F", "prueba 10 min con Nilo".
    - El agente propone y tú apruebas: diseño antes de código para cosas nuevas (R3, E4, E5).
-   - Necesitan tu OK explícito: lote D (archivar código congelado), lote G (limpieza del repo),
+   - Necesitan tu OK explícito: lote G (limpieza del repo),
      reinicializar datos, reiniciar al jugador, despliegues y reescritura de historia compartida.
    - Commits y push en codex/single-agent-plan están autorizados.
 
@@ -26,5 +26,5 @@ Guía anterior, con su lista de estados: docs/archive/USER_GUIDE-2026-11.txt.
    - Resultados de pruebas: docs/evidence/. Auditorías y estudios: docs/research/.
 
 5. Glosario rápido
-   M = demos iniciales · P = agente nativo propio (congelado) · R = camino actual con OpenKore auto
+   M = demos iniciales · P = agente nativo propio (retirado) · R = camino actual con OpenKore auto
    · E = economía y equipo.

@@ -10,7 +10,7 @@ Estado verificado en [CURRENT_STATE](CURRENT_STATE.md); roadmap anterior (M0–M
 | Prefijo | Qué es | Estado |
 |---|---|---|
 | **M0–M5** | Demos iniciales: entorno, conexión, inferencia, agente persistente, comunidad de 3 | Evidencia conservada; no acreditan autonomía general |
-| **P1–P5** | Agente nativo propio (viaje, caza, abastecimiento, progresión desde nivel 1) | P5 cumplido y congelado (`runtime/p5/FROZEN.json`) |
+| **P1–P5** | Agente nativo propio (viaje, caza, abastecimiento, progresión desde nivel 1) | P5 cumplido; código retirado el 2026-12-12 (en Git hasta bba4b7b) |
 | **R1–R3** | Revisión: OpenKore `auto` como ejecutor, LLM solo para decisiones de alto nivel | R1, R2 hechos; R3 siguiente |
 | **E1–E5** | Economía y equipo | E1–E3 hechos; E4 opcional; E5 dentro de R3 |
 
@@ -56,4 +56,4 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 
 Un resultado a la vez, con prueba corta en vivo; evidencia en `docs/evidence/` cuando hay hallazgos reales.
 Los umbrales se fijan antes de la prueba de aceptación; si no se cumplen, se registra la decisión, no se relajan.
-Lotes D (archivar código congelado) y G (limpieza del repositorio) solo con OK del usuario.
+Lote D hecho (código retirado); lote G (limpieza del repositorio) solo con OK del usuario.

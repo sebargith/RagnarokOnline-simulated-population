@@ -10,12 +10,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from agent.goal_planner import GoalPlanner
-from agent.solo_cycle import SoloCycle
 from inference.m2 import BoundedInference
 from inference.openai_compat import api_key, AuthRejected, KeyUnavailable, QuotaExceeded, https_send, openai_chat
 from inference.roles import RoleService, build_role, candidate, load_roles, role_operating
-from scripts.run_p2_cycle import Runner
 
 ROOT = Path(__file__).resolve().parents[1]
 KEY = 'sk-test-SECRET-0123456789'
@@ -269,92 +266,7 @@ class ConfiguredPlannerFallbackTests(unittest.TestCase):
         self.assertEqual(self.cloud_calls, [])
         self.assertFalse(role.circuit.is_set())  # the fallback still serves
 
-    def test_chat_consumers_use_the_chat_role(self):
-        with patch('agent.community.build_role') as build, \
-                patch('agent.community.role_operating', return_value={}) as operating, \
-                tempfile.TemporaryDirectory() as temp:
-            build.return_value = SimpleNamespace(close=lambda: None)
-            from agent.community import Community
-            community = Community(ROOT, temp, {}, identities={})
-            community.close()
-        build.assert_called_once_with('chat')
-        operating.assert_called_once_with('chat')
 
-
-class FallbackTests(unittest.TestCase):
-    """Cloud quota exhaustion never blocks play and is reported."""
-    def setUp(self):
-        doc = load_roles()
-        config, model, _ = candidate(doc, 'gemini-flash', ENV)
-        self.cloud_sender = Sender(reply(status=429), reply())
-        self.cloud = BoundedInference(config, model, functools.partial(
-            openai_chat, send=self.cloud_sender, environ=ENV))
-        self.local_calls = []
-
-        def local(config, model, messages, seed, cold, response_format):
-            self.local_calls.append(messages)
-            return {'content': GOAL, 'service_s': .01}
-        self.local = BoundedInference(dict(config, cold_service_timeout_s=5), 'local-9b', local)
-        self.now = [100.0]
-        self.role = RoleService('planner', ('gemini-flash', self.cloud), ('qwen9b-current', self.local),
-                                cooldown_s=300, clock=lambda: self.now[0])
-        self.addCleanup(self.role.close)
-        root = ROOT.parent/'runtime'
-        root.mkdir(exist_ok=True)
-        self.temp = tempfile.TemporaryDirectory(dir=root)
-        self.addCleanup(self.temp.cleanup)
-        self.path = Path(self.temp.name)/'state.json'
-        self.cycle = SoloCycle(self.path, 1)
-
-    def plan(self):
-        planner = GoalPlanner(self.role, self.path)
-        planner.request('Continue the current goal')
-        while (result := planner.poll()) is None:
-            time.sleep(.01)
-        return result
-
-    def test_quota_failure_reports_and_later_requests_degrade_to_local(self):
-        before = self.path.read_bytes()
-        self.assertEqual(self.plan(), {'status': 'unavailable', 'reason': 'invalid_or_failed_inference'})
-        self.assertEqual(self.path.read_bytes(), before)
-        self.assertEqual(len(self.cloud_sender.calls), 1)  # no hidden retry
-        self.assertEqual(self.local_calls, [])             # failed request not re-sent
-        raw = self.role.submit('x', [{'role': 'user', 'content': 'hi'}], 1).result(2)
-        self.assertEqual((raw['served_by'], raw['degraded']), ('qwen9b-current', True))
-        self.assertIn('cooling down', raw['degraded_reason'])
-        self.assertEqual(self.plan()['status'], 'proposed')
-        kinds = [e['kind'] for e in self.role.status()['events']]
-        self.assertIn('request_failed', kinds)
-        self.assertIn('degraded_to_fallback', kinds)
-        self.assertTrue(any('QuotaExceeded' in e['reason'] for e in self.role.status()['events']))
-        self.now[0] += 301
-        raw = self.role.submit('y', [{'role': 'user', 'content': 'hi'}], 1).result(2)
-        self.assertEqual((raw['served_by'], raw['degraded']), ('gemini-flash', False))
-        self.assertEqual(len(self.cloud_sender.calls), 2)
-
-    def test_without_fallback_role_fails_fast_and_runner_keeps_playing(self):
-        role = RoleService('planner', ('gemini-flash', None, 'GEMINI_API_KEY is not set'))
-        result = role.submit('x', [{'role': 'user', 'content': 'hi'}], 1).result(0)
-        self.assertEqual(result['fallback'], 'local_policy')
-        try:
-            from test_p2_cycle import FakeBridge, snapshot
-        except ImportError:
-            from tests.test_p2_cycle import FakeBridge, snapshot
-
-        class GameplayBridge(FakeBridge):
-            def proposal(self, action, **kwargs):
-                self.proposals.append(action)
-                self.events.append({'kind': 'action_result', 'data': {
-                    'request_id': kwargs['request_id'], 'status': 'completed', 'reason': 'killed'}})
-        bridge = GameplayBridge(snapshot())
-        runner = Runner(self.cycle, bridge, Path(self.temp.name), GoalPlanner(role, self.path), 'Continue')
-        self.addCleanup(runner.log.close)
-        runner.inventory_session, runner.inventory_ready_after = bridge.session, 0
-        with patch.object(runner, 'resource_guard'):
-            outcome = runner.run(.2, max_actions=1)
-        self.assertEqual(outcome['actions_sent'], 1)
-        self.assertEqual(self.cycle.state['kills'], 1)
-        self.assertEqual(outcome['planning_result']['status'], 'unavailable')
 
 
 if __name__ == '__main__':
@@ -398,6 +310,6 @@ class AdmissionRefusals(unittest.TestCase):
         self.assertIn('RoleUnavailable', result['error'])
 
     def test_field_planner_identity_is_per_agent(self):
-        from agent.goal_planner import FieldPlanner
+        from agent.field_planner import FieldPlanner
         self.assertEqual(FieldPlanner(None, who='nilo').identity, 'nilo:field-goal')
         self.assertEqual(FieldPlanner(None).identity, 'field-goal')
