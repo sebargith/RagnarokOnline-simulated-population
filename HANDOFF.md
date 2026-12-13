@@ -37,7 +37,9 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 ## Próxima acción
 R3 en curso (docs/R3_DESIGN.md). S0–S5 cerrados (S5: Tarin pidió 1 Fly Wing por chat de grupo, Nilo la regaló y
 ambos registros (runtime/<bot>/deals.sqlite) quedaron conciliados con el servidor en 103 s). Siguiente: S6, prueba de
-aceptación de 1 h con los dos bots (criterios en R3_DESIGN). Ahora no hay grupo; Tarin tiene 3 Fly Wings (ya no pide). Nilo sigue con field.json = prt_fild08 (decisión `operator`).
+aceptación de 1 h. Primera pasada de S6 (2026-12-13) parcial: estabilidad, juego y recursos cumplen; 0 conversaciones
+y 0 tratos (solo se cruzan de paso, el chat público no alcanza). Pendiente decidir: conversar por chat de grupo entre
+miembros (sin límite de distancia) y repetir S6. Ahora no hay grupo; Tarin tiene 3 Fly Wings (ya no pide). Nilo sigue con field.json = prt_fild08 (decisión `operator`).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
 docs/CURRENT_STATE.md; docs/ROADMAP.md; docs/ARCHITECTURE.md; docs/research/AUDIT-2026-12.md.

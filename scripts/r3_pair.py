@@ -109,7 +109,7 @@ SOLO_KILLS_PER_H = {'tarin': 305, 'nilo': 413}  # S1, 15 min, both on prt_fild08
 CONVERSATION_GAP_S = 90
 
 
-def hold_stats(by_bot, seconds):
+def hold_stats(by_bot, seconds, party_at_start=None):
     """Per bot while holding (S4 party hunting, S6 acceptance): kills/h against the solo reference, deaths,
     social activity (lines said/heard, conversations split by CONVERSATION_GAP_S, the longest one),
     time in a party with the other bot, gifts and their outcome."""
@@ -129,6 +129,9 @@ def hold_stats(by_bot, seconds):
         if run:
             convs.append(len(run))
         party_s, since = 0.0, None
+        start = (party_at_start or {}).get(bot)  # the party state carried into the hold (no event repeats it)
+        if start and start.get('joined') and names <= set(start.get('online') or ()):
+            since = min((e['t'] for e in ev), default=start['t'])
         for e in [e for e in ev if e['type'] == 'party_state']:
             together = e.get('joined') and names <= set(e.get('online') or ())
             if together and since is None:
@@ -293,7 +296,9 @@ def main():
                     report['stalled'] = alert
                     break
             report['held_s'] = round(time.time() - hold_start)
-            report['hold'] = hold_stats({b: events_since(runtime, b, hold_start) for b in BOTS}, report['held_s'])
+            before = {b: next((e for e in reversed(events_since(runtime, b, started)) if e['type'] == 'party_state'
+                               and e['t'] < hold_start), None) for b in BOTS}
+            report['hold'] = hold_stats({b: events_since(runtime, b, hold_start) for b in BOTS}, report['held_s'], before)
     finally:
         if args.leave_party:
             for bot in BOTS:

@@ -102,6 +102,9 @@ class Goals(unittest.TestCase):
                          {'kills': 2, 'kills_per_h': 12.0, 'said': 2, 'heard': 3, 'conversations': 2,
                           'longest_conversation': 3, 'conversation_loop': False, 'party_s': 1000, 'map': 'prt_fild08'})
         self.assertEqual(h['deals'][0]['action'], 'deal_receive')
+        carried = r3_pair.hold_stats({'tarin': [{'type': 'kill', 't': 100}, {'type': 'sample', 'map': 'x', 't': 700}]}, 600,
+                                     {'tarin': party(0, ['Nilo', 'Tarin'])})['tarin']
+        self.assertEqual(carried['party_s'], 600)  # in the party all along, without a new party_state
 
     def test_party_needs_both_bots_in_the_same_party_online(self):
         def state(members, online=None, party='Nilo group'):
