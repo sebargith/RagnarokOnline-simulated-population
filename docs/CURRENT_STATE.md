@@ -53,5 +53,7 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
 
 ## Siguiente
 
-R3 aprobado ([R3_DESIGN](R3_DESIGN.md)): chat en inglés, regalo de excedente entre compañeros de grupo. S0 en curso:
-lote D hecho; faltan quitar el estado global `WHO` de `run_r1.py` y el límite de inferencia compartido. Lote G espera OK.
+R3 hecho ([evidencia](evidence/R3-two-agents.md)): Tarin y Nilo se ven, conversan con Gemma (≤ 6 turnos), forman
+grupo y se regalan excedente por una necesidad pedida, conciliado con el servidor; pruebas rápidas con
+`scripts/r3_pair.py`. S6 (1 h) cerrado por decisión del usuario sin conversaciones ni tratos en la hora. Siguiente a
+elegir: chat de grupo entre miembros, E5, escala o prueba larga ([ROADMAP](ROADMAP.md)). Lote G espera OK.

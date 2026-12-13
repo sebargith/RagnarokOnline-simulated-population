@@ -11,10 +11,14 @@ Estado verificado en [CURRENT_STATE](CURRENT_STATE.md); roadmap anterior (M0–M
 |---|---|---|
 | **M0–M5** | Demos iniciales: entorno, conexión, inferencia, agente persistente, comunidad de 3 | Evidencia conservada; no acreditan autonomía general |
 | **P1–P5** | Agente nativo propio (viaje, caza, abastecimiento, progresión desde nivel 1) | P5 cumplido; código retirado el 2026-12-12 (en Git hasta bba4b7b) |
-| **R1–R3** | Revisión: OpenKore `auto` como ejecutor, LLM solo para decisiones de alto nivel | R1, R2 hechos; R3 siguiente |
+| **R1–R3** | Revisión: OpenKore `auto` como ejecutor, LLM solo para decisiones de alto nivel | R1–R3 hechos (R3 cerrado por decisión del usuario, ver evidencia) |
 | **E1–E5** | Economía y equipo | E1–E3 hechos; E4 opcional; E5 dentro de R3 |
 
 ## Hecho
+
+- **R3** — Dos agentes que se perciben, conversan (Gemma), forman grupo y se regalan excedente por una necesidad
+  pedida, conciliado con el servidor. S6 (1 h) cerrado por decisión del usuario con los criterios sociales sin
+  ejercitar en la hora. [Evidencia](evidence/R3-two-agents.md)
 
 - **R1** — OpenKore `--ai=auto` con perfil generado desde una política declarativa; observador de eventos.
   Tarin: 1 h, 316 kills/h, 0 intervenciones. [Evidencia](evidence/R1-openkore-auto.md)
@@ -25,7 +29,7 @@ Estado verificado en [CURRENT_STATE](CURRENT_STATE.md); roadmap anterior (M0–M
 - **Auditoría 2026-12** — Lotes A (corrección), B (puente Perl), C (rendimiento), E (documentación).
   [Informe](research/AUDIT-2026-12.md)
 
-## Siguiente: R3 — dos agentes que se perciben y cooperan
+## R3 — dos agentes que se perciben y cooperan (hecho)
 
 Alcance mínimo: Tarin y Nilo en el mismo campo, cada uno con su supervisor y su memoria aislada.
 
@@ -46,7 +50,8 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 ## Después
 
 - **E4** (opcional): refinado con riesgo controlado.
-- **E5** (dentro de R3): mercado entre agentes, precios a partir de tiendas NPC y escasez observada.
+- **Mejora R3** (no aplicada): conversar por chat de grupo entre miembros, para que hablen sin cruzarse.
+- **E5** (tras R3): mercado entre agentes, precios a partir de tiendas NPC y escasez observada.
 - **Escala:** tercer agente, luego cinco; requiere el broker de inferencia y decidir cuándo llamar al LLM
   (argmax con temperamento por defecto; LLM solo en empates o una vez al día — auditoría, sección 6).
 - **Prueba larga** ≥ 4 h: aparcada por el usuario hasta que R3 funcione.
