@@ -91,3 +91,16 @@ class Live(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Route(unittest.TestCase):
+    def test_stays_in_order_with_kills_and_activity(self):
+        from scripts.r1_panel import route
+        s = lambda t, m, **k: {'type': 'sample', 'connected': True, 't': t, 'map': m, 'ai': k.get('ai', []),
+                               'sitting': k.get('sitting', False), 'dead': False}
+        events = [s(0, 'prontera', ai=['buyAuto']), s(10, 'prontera', ai=['buyAuto']), s(20, 'f1'),
+                  {'type': 'kill', 't': 25}, s(30, 'f1'), {'type': 'kill', 't': 31}, s(40, 'f1', sitting=True),
+                  s(50, 'f2'), s(60, 'f1')]
+        out = route(events, {'f1'}, {'buyAuto'})
+        self.assertEqual([(r['map'], r['s'], r['kills'], r['activity']) for r in out],
+                         [('prontera', 20, 0, 'supply'), ('f1', 30, 2, 'hunt'), ('f2', 10, 0, 'travel'), ('f1', 0, 0, 'travel')])

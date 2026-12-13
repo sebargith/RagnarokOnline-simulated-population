@@ -146,6 +146,38 @@ class Stats:
         return out
 
 
+def route(events, hunt, supply_ai, max_gap=15):
+    """Map stays of the session in order: map, entry time, seconds, kills and the activity that
+    filled most of the stay (same classes as run_r1.summarize's time share)."""
+    out = []
+    samples = [e for e in events if e.get('type') == 'sample' and e.get('connected')]
+    for a, b in zip(samples, samples[1:] + [None]):
+        if not out or out[-1]['map'] != a['map']:
+            out.append({'map': a['map'], 't': a['t'], 's': 0.0, 'kills': 0, 'share': {}})
+        if b is not None:
+            dt = min(b['t'] - a['t'], max_gap)
+            state = ('dead' if a.get('dead') else 'supply' if supply_ai & set(a.get('ai', [])) else
+                     ('rest' if a.get('sitting') else 'hunt') if a['map'] in hunt else 'travel')
+            out[-1]['s'] += dt
+            out[-1]['share'][state] = out[-1]['share'].get(state, 0) + dt
+    stays = iter(out)
+    stay, nxt = next(stays, None), None
+    if stay:
+        nxt = next(stays, None)
+        for e in events:
+            if e.get('type') != 'kill':
+                continue
+            while nxt and e['t'] >= nxt['t']:
+                stay, nxt = nxt, next(stays, None)
+            if e['t'] >= stay['t']:
+                stay['kills'] += 1
+    for r in out:
+        share = r.pop('share')
+        r['s'] = round(r['s'])
+        r['activity'] = max(share, key=share.get) if share else 'travel'
+    return out
+
+
 def compute_stats(events, base):
     import sys
     sys.path[:0] = [str(ROOT), str(ROOT/'scripts')]
@@ -173,6 +205,7 @@ def compute_stats(events, base):
         'by_monster': [{k: r.get(k) for k in ('name', 'name_id', 'kills', 'ttk_s_median', 'hits_per_kill',
                                               'miss_rate', 'dmg_taken_per_kill')}
                        for r in merge_monsters(report.get('by_monster', []))][:8],
+        'route': route(events, hunt, run_r1.SUPPLY_AI)[-40:],
         'by_field': report.get('by_field', {}),
         'wealth': report.get('wealth'), 'power': {k: report['power'][k] for k in ('start', 'end')}
         if report.get('power') else None}
@@ -331,6 +364,20 @@ class RealGame:
         return out
 
 
+def gate_status():
+    """Shared inference quota (inference/shared_gate.py) as the bots see it; read-only."""
+    try:
+        from inference.roles import RUNTIME, shared_gate
+        doc = json.loads((ROOT/'config/model-roles.json').read_text(encoding='utf-8'))
+        spec = doc.get('shared_gate')
+        if spec and not (RUNTIME/spec['path']).exists():  # never create the bots' gate from the panel
+            return {'cloud_tokens_today': 0, 'cloud_daily_tokens': spec['cloud_daily_tokens'], 'cloud_cooldown_s': 0}
+        gate = shared_gate(doc)
+        return gate.status() if gate else {'error': 'shared gate disabled'}
+    except Exception as error:  # the panel must keep working whatever the gate state
+        return {'error': f'{type(error).__name__}: {error}'.splitlines()[0][:200]}
+
+
 def handler(runtime, pages, labels, first_bot, seen=None, game=None):
     stats = Stats()
     class Panel(BaseHTTPRequestHandler):
@@ -358,6 +405,8 @@ def handler(runtime, pages, labels, first_bot, seen=None, game=None):
                 self.send(json.dumps({'first': first_bot, 'bots': bots(runtime, stats)}))
             elif url.path == '/stats':
                 self.send(json.dumps(stats.get(bot, base)))
+            elif url.path == '/gate':
+                self.send(json.dumps(gate_status()))
             elif url.path == '/account':
                 # Only the panel page itself: same host, no cross-site request (DNS rebinding, other tabs).
                 host = self.headers.get('Host', '')

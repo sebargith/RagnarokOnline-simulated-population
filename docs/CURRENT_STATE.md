@@ -23,6 +23,8 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
   sesión y botón «Ver en el juego» (mapa real con el bot, su ruta, monstruos, jugadores y NPC; plugin `r1_live`).
   Botón «Juego real»: el observador `Visitor` en el cliente gráfico sigue al bot elegido (NPC
   `r1-observer`, `@hide` + `@follow`); el inicio de sesión gráfico lo hace el usuario.
+  Ruta de la sesión (mapas en orden con tiempo, kills y actividad) y cuota compartida del modelo
+  (tokens del día y pausa por 429). Cifras del panel verificadas contra la base de datos el 2026-12-12.
 - **Servicios:** rAthena y MariaDB arrancados el 2026-12-12 con `scripts/m1.py start` de la **raíz**
   (el `m1.py` de este checkout busca `vendor/` aquí; ver auditoría O1). Verificar antes de usar.
 - **Retirado** (lote D, 2026-12-12): el Python de P2/P5, demos M1–M4 y P4 se borró (en Git hasta bba4b7b; ver

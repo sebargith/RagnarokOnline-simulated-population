@@ -72,6 +72,9 @@ ul { list-style: none; margin: 0; padding: 0; }
 .share { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 6px 0 8px; background: var(--surface-1); }
 .share > div { height: 100%; }
 .share > div:first-child { border-radius: 4px 0 0 4px; } .share > div:last-child { border-radius: 0 4px 4px 0; }
+.routelist { max-height: 190px; overflow-y: auto; margin-top: 4px; }
+.routelist td:last-child::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px;
+  margin-right: 5px; background: var(--c, transparent); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-secondary); }
 .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px;
   background: var(--c); vertical-align: -1px; }
@@ -126,6 +129,10 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
     <h2 style="margin-top: 12px">En qué se fue el tiempo</h2>
     <div class="share" id="share" role="img" aria-label="Reparto del tiempo de la sesión"></div>
     <div class="legend" id="sharelegend"></div>
+    <h2 style="margin-top: 12px">Ruta de la sesión</h2>
+    <div class="share" id="routebar" role="img" aria-label="Mapas de la sesión en orden, coloreados por actividad"></div>
+    <div class="routelist"><table><thead><tr><th>Hora</th><th>Mapa</th><th>Tiempo</th><th>Kills</th><th>Actividad</th></tr></thead>
+      <tbody id="route"></tbody></table></div>
   </div>
   <div class="card">
     <h2>Por monstruo</h2>
@@ -137,6 +144,10 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
     <table><thead><tr><th>Mapa</th><th>Caza</th><th>Kills/h</th><th>EXP/h</th></tr></thead><tbody id="byfield"></tbody></table>
     <h2 style="margin-top: 14px">Comparación de bots</h2>
     <table><thead><tr><th>Bot</th><th>Sesión</th><th>Kills/h</th><th>EXP/h</th><th>Muertes</th></tr></thead><tbody id="compare"></tbody></table>
+    <h2 style="margin-top: 14px">Cuota del modelo (compartida)</h2>
+    <div class="row"><span>Tokens hoy</span><span id="g_tokens">–</span></div>
+    <div class="meter"><div id="g_bar"></div></div>
+    <div class="row"><span>Pausa por límite (429)</span><span id="g_cool">–</span></div>
   </div>
 </section>
 
@@ -350,6 +361,14 @@ function renderStats() {
   const fields = Object.entries((stats && stats.by_field) || {}).filter(([, f]) => f.hunt_s > 0).sort((a, b) => b[1].hunt_s - a[1].hunt_s);
   $('byfield').replaceChildren(...(fields.length ? fields.map(([m, f]) => row([m, dur(f.hunt_s), fmt(f.kills_per_hunt_h), fmt(f.base_exp_per_hunt_h)]))
     : [row(['sin caza en la sesión', '', '', ''])]));
+  const R = (stats && stats.route) || [], label = Object.fromEntries(SHARE.map(([k, l, c]) => [k, [l, c]]));
+  $('routebar').replaceChildren(...R.filter(r => r.s > 0).map(r => { const d = document.createElement('div');
+    const [l, c] = label[r.activity] || [r.activity, '--text-secondary']; d.style.flex = String(r.s);
+    d.style.background = `var(${c})`; d.title = `${hhmm(r.t).slice(0, 5)} ${r.map} · ${dur(r.s)} · ${l}${r.kills ? ` · ${r.kills} kills` : ''}`;
+    return d; }));
+  $('route').replaceChildren(...(R.length ? R.slice().reverse().map(r => { const [l, c] = label[r.activity] || [r.activity, '--text-secondary'];
+    const tr = row([hhmm(r.t).slice(0, 5), r.map, r.s < 60 ? `${r.s} s` : dur(r.s), fmt(r.kills), l]);
+    tr.lastElementChild.style.setProperty('--c', `var(${c})`); return tr; }) : [row(['sin datos', '', '', '', ''])]));
   $('compare').replaceChildren(...botList.map(b => { const s = b.session || {};
     return row([b.name, b.session ? dur(s.span_s) : '–', fmt(s.kills_per_h), fmt(s.base_exp_per_h), b.session ? fmt(s.deaths) : '–']); }));
 }
@@ -458,6 +477,21 @@ async function fetchState() {
   const mine = gen;
   try { const s = await (await fetch(`/state?bot=${bot}`)).json(); if (mine === gen) state = s; } catch (err) {}
 }
+async function pollGate() {
+  try {
+    const g = await (await fetch('/gate')).json();
+    if (g.error) { $('g_tokens').textContent = g.error; }
+    else {
+      const used = g.cloud_tokens_today, cap = g.cloud_daily_tokens, pct = cap ? Math.min(100, 100 * used / cap) : 0;
+      $('g_tokens').textContent = `${fmt(used)} / ${fmt(cap)} (${Math.round(pct)} %)`;
+      $('g_bar').style.width = `${pct}%`;
+      $('g_bar').style.background = pct >= 90 ? 'var(--critical)' : pct >= 70 ? 'var(--warning)' : 'var(--accent)';
+      $('g_cool').textContent = g.cloud_cooldown_s > 0 ? `sí, ${g.cloud_cooldown_s} s` : 'no';
+    }
+  } catch (err) {}
+  setTimeout(pollGate, document.hidden ? 60000 : 15000);
+}
+pollGate();
 async function pollState() { await fetchState(); await pollStats(); setTimeout(pollState, 10000); }
 $('window').addEventListener('change', render);
 window.addEventListener('resize', render);
