@@ -56,6 +56,18 @@ class Game(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(self.launched, [])
 
+    def test_autologin_launcher_used_only_when_present(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            (runtime/'player-client').mkdir()
+            g = RealGame(runtime, sql=lambda s: '', running=lambda: True, launch=lambda: None)
+            self.assertEqual(g.client().name, 'Play-Local.cmd')
+            self.assertFalse(g.status()['autologin'])
+            (runtime/'player-client/Play-Observer.cmd').write_text('x')
+            self.assertEqual(g.client().name, 'Play-Observer.cmd')
+            self.assertTrue(g.status()['autologin'])
+
 
 if __name__ == '__main__':
     unittest.main()

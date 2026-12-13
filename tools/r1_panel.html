@@ -385,7 +385,7 @@ async function game(launch) {
   try {
     const r = await (await fetch(`/game?bot=${bot}&follow=1&launch=${launch ? 1 : 0}`)).json();
     btn.title = r.error ? `Observador no disponible: ${r.error}`
-      : `${r.observer} sigue a ${r.target || '–'}` + (r.launched ? ' · cliente abierto: inicia sesión con la cuenta del observador'
+      : `${r.observer} sigue a ${r.target || '–'}` + (r.launched ? (r.autologin ? ' · cliente abierto con inicio automático' : ' · cliente abierto: inicia sesión con la cuenta del observador')
         : r.client_running ? ' · cliente abierto' : ' · cliente cerrado (pulsa para abrirlo)');
     btn.textContent = r.error ? 'Juego real ⚠' : `Juego real · ${r.target || '–'}`;
   } catch (err) { btn.title = 'panel sin conexión'; }

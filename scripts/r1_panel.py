@@ -284,8 +284,13 @@ class RealGame:
                              capture_output=True, text=True, timeout=10).stdout
         return self.config['client_exe'].lower() in out.lower()
 
+    def client(self):
+        """The user's auto-login launcher when it exists (its contents are never read), else the plain one."""
+        auto = self.runtime/self.config.get('client_autologin', '')
+        return auto if 'client_autologin' in self.config and auto.is_file() else self.runtime/self.config['client']
+
     def _launch(self):
-        cmd = self.runtime/self.config['client']
+        cmd = self.client()
         subprocess.Popen(['cmd', '/c', str(cmd)], cwd=str(cmd.parent),
                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 
@@ -308,6 +313,7 @@ class RealGame:
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             out['error'] = f'{type(error).__name__}: {error}'.splitlines()[0][:200]
         out['client_running'] = self.running()
+        out['autologin'] = self.client().name != Path(self.config['client']).name
         if launch and not out['client_running'] and 'error' not in out:
             self.launch()
             out['launched'] = True
