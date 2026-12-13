@@ -9,8 +9,10 @@
 #   party_invite {"to": "<name>"}   (party leader; that player in view within NEAR_MAX cells)
 #   party_reply  {"party": "<name>", "accept": true|false}  (the pending invite must be from that party)
 #   party_leave  {}
-#   deal_give    {"to": "<name>", "item": <id>, "amount": 1-3}   give a consumable as a gift (nothing back)
-#   deal_expect  {"from": "<name>", "item": <id>, "amount": 1-3}  receive exactly that gift
+#   deal_give    {"to": "<name>", "item": <id>, "amount": 1-3, "zeny": 0..ZENY_MAX}
+#                give a consumable: a gift with zeny 0, else a sale paid with exactly that zeny (E5)
+#   deal_expect  {"from": "<name>", "item": <id>, "amount": 1-3, "zeny": 0..ZENY_MAX}
+#                receive exactly that item and amount, paying exactly that zeny
 # A deal is one bounded exchange run here, step by step on the server's answers: both sides stop
 # hunting (AI manual), the giver walks within TRADE_RANGE of the receiver, requests the deal, adds the
 # item and finalizes; the receiver accepts only the expected peer, finalizes only if the offer is
@@ -38,7 +40,7 @@ use R1Log;
 
 use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 5, MAX_PER_HOUR => 30, PARTY_PER_HOUR => 12,
     NEAR_MAX => 9, INVITE_TTL_S => 60, DEAL_PER_HOUR => 6, DEAL_TTL_S => 75, TRADE_RANGE => 2, AMOUNT_MAX => 3,
-    INCOMING_GRACE_S => 10, SETTLE_S => 3};
+    INCOMING_GRACE_S => 10, SETTLE_S => 3, ZENY_MAX => 1000};
 # Consumables only (never gear): potions, herbs, fruit, wings.
 my %GIFT = map { $_ => 1 } (501 .. 507, 510 .. 516, 601, 602);
 my %CHANNEL = (public => 'c', party => 'p', whisper => 'pm');
@@ -183,6 +185,8 @@ sub deal_check {
     my ($item, $amount) = ($req->{item} // 0, $req->{amount} // 0);
     return 'item not giftable' unless $item =~ /^\d+$/ && $GIFT{$item};
     return 'bad amount' unless $amount =~ /^\d+$/ && $amount >= 1 && $amount <= AMOUNT_MAX;
+    my $zeny = $req->{zeny} // 0;
+    return 'bad zeny' unless $zeny =~ /^\d+$/ && $zeny <= ZENY_MAX;
     return 'deal in progress' if $deal || %currentDeal || %outgoingDeal;
     return 'low hp' if $char->{hp_max} && $char->{hp} * 2 < $char->{hp_max};
     return peer_error($peer);
@@ -191,7 +195,8 @@ sub deal_check {
 sub deal_start {
     my ($req, $role, $peer) = @_;
     $deal = {id => $req->{id}, role => $role, peer => $peer, item => 0 + $req->{item}, amount => 0 + $req->{amount},
-        started => time, before => count_of($req->{item})};
+        zeny => 0 + ($req->{zeny} // 0), started => time, before => count_of($req->{item}),
+        zeny_before => 0 + ($char->{zeny} // 0)};
     AI::clear(qw(attack route move mapRoute sitAuto sitting items_take take));
     AI::state(AI::MANUAL);  # stop hunting for the exchange; deal_end restores AUTO
 }
@@ -208,6 +213,7 @@ sub deal_expect {
     my ($req) = @_;
     my $error = deal_check($req, 'from');
     return $error if $error;
+    return 'not enough zeny' if ($req->{zeny} // 0) > ($char->{zeny} // 0);
     return ('', sub { deal_start($req, receive => $req->{from}) });
 }
 
@@ -218,7 +224,8 @@ sub deal_end {
     if (%currentDeal || %outgoingDeal) { eval { $messageSender->sendCurrentDealCancel() } }
     AI::state(AI::AUTO);
     my %detail = (action => "deal_$d->{role}", peer => $d->{peer}, item => $d->{item}, amount => $d->{amount},
-        before => $d->{before}, after => count_of($d->{item}), seconds => sprintf('%.1f', time - $d->{started}) + 0);
+        zeny => $d->{zeny}, before => $d->{before}, after => count_of($d->{item}), zeny_before => $d->{zeny_before},
+        zeny_after => 0 + ($char->{zeny} // 0), seconds => sprintf('%.1f', time - $d->{started}) + 0);
     return R1Log::event(act_done => {id => $d->{id}, result => 'complete', map => $field->baseName, %detail}) if $ok;
     R1Log::event(act_failed => {id => $d->{id}, error => $error, %detail});
 }
@@ -247,8 +254,11 @@ sub deal_tick {
         return deal_end(0, 'deal with someone else') if ($currentDeal{name} // '') ne $d->{peer};
         my %other = map { $_ => $currentDeal{other}{$_}{amount} } keys %{$currentDeal{other} || {}};
         if ($d->{role} eq 'give') {
-            # A gift: the peer adds nothing. Add the items once, then finalize, then trade.
-            return deal_end(0, 'peer added items or zeny') if %other || $currentDeal{other_zeny};
+            # The peer adds no items, and zeny only as the agreed price (0 for a gift). Add the items once,
+            # finalize, then trade only once the peer has finalized exactly the price.
+            return deal_end(0, 'peer added items') if %other;
+            return deal_end(0, 'peer zeny does not match') if ($currentDeal{other_zeny} // 0) > $d->{zeny}
+                || ($currentDeal{other_finalize} && ($currentDeal{other_zeny} // 0) != $d->{zeny});
             if (!$d->{added}) {
                 my $left = $d->{amount};
                 for my $item (grep { $_->{nameID} == $d->{item} && !$_->{equipped} } @{$char->inventory->getItems}) {
@@ -271,7 +281,8 @@ sub deal_tick {
                 && !$currentDeal{you_items};
             return deal_end(0, 'offer does not match') unless $exact;
             if (!$currentDeal{you_finalize}) {
-                $messageSender->sendDealAddItem(pack('v', 0), 0);
+                $currentDeal{you_zeny} = $d->{zeny};  # the price, paid only against the exact offer
+                $messageSender->sendDealAddItem(pack('v', 0), $d->{zeny});
                 $messageSender->sendDealFinalize();
             } elsif (!$currentDeal{final}) {
                 $messageSender->sendDealTrade();

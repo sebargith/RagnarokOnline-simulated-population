@@ -55,5 +55,6 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
 
 R3 hecho ([evidencia](evidence/R3-two-agents.md)): Tarin y Nilo se ven, conversan con Gemma (≤ 6 turnos), forman
 grupo y se regalan excedente por una necesidad pedida, conciliado con el servidor; pruebas rápidas con
-`scripts/r3_pair.py`. S6 (1 h) cerrado por decisión del usuario sin conversaciones ni tratos en la hora. Siguiente a
-elegir: chat de grupo entre miembros, E5, escala o prueba larga ([ROADMAP](ROADMAP.md)). Lote G espera OK.
+`scripts/r3_pair.py`. S6 (1 h) cerrado por decisión del usuario sin conversaciones ni tratos en la hora. E5 mínimo hecho
+([E5](E5_DESIGN.md)): venta de 3 Red Herb por 42 z conciliada en objetos y Zeny. Siguiente a
+elegir: chat de grupo entre miembros, escala o prueba larga ([ROADMAP](ROADMAP.md)). Lote G espera OK.

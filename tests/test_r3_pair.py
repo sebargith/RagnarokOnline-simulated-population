@@ -84,6 +84,9 @@ class Goals(unittest.TestCase):
         quiet = {'tarin': [sample(5), sample(100)], 'nilo': [sample(6), {'type': 'seen', 't': 20}]}
         self.assertIsNone(st.check(quiet, 100, goal=True))
         self.assertIn('no social progress', st.check(quiet, 200, goal=True)['ALERT'])
+        supplying = r3_pair.Stall(0, 'prt_fild08')
+        town = {'tarin': [dict(sample(5), map='prt_fild08')], 'nilo': [dict(sample(6), map='prontera')]}
+        self.assertIsNone(supplying.check(town, 400, goal=True))  # Nilo is shopping in town: not stuck
         hunting = {'tarin': [sample(5), {'type': 'kill', 't': 200}], 'nilo': [sample(6), sample(150, x=12)]}
         self.assertIsNone(st.check(hunting, 300, goal=False))
         self.assertIn('nilo', st.check(hunting, 400, goal=False)['ALERT'])
@@ -132,6 +135,9 @@ class Goals(unittest.TestCase):
         ok, d = r3_pair.deal({'nilo': [give], 'tarin': [take]}, status)
         self.assertTrue(ok)
         self.assertEqual(d['ledger'], {'nilo': ['completed'], 'tarin': ['completed']})
+        self.assertFalse(r3_pair.sale({'nilo': [give], 'tarin': [take]}, status)[0])   # a gift is not a sale
+        ok, d = r3_pair.sale({'nilo': [dict(give, zeny=42)], 'tarin': [dict(take, zeny=42)]}, status)
+        self.assertTrue(ok)
 
 
 if __name__ == '__main__':

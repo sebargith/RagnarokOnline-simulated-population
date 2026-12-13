@@ -21,11 +21,17 @@ and hands at most one request at a time to r1_act.
   1 Fly Wing.' or 'Sorry, I can't spare Fly Wing now.'. Then r1_act runs the exchange (deal_give/deal_expect)
   and the per-bot ledger (agent/deals.py) reconciles it with the server's saved inventory; an unreconciled
   deal blocks every new one.
+- Market (E5, docs/E5_DESIGN.md): when the reciprocity cap stops a gift, the asked bot offers to sell the surplus
+  at PRICE (midway between the NPC's sell and buy price) with 'I can sell 2 Red Herb for 28 zeny.'; the asker
+  answers 'Deal.' only if that is at most the NPC price and it keeps RESERVE_ZENY, else 'No thanks.'. The exchange
+  then carries exactly that zeny, and each ledger reconciles items and zeny with the server.
+- Test fixture (r3_pair only, declared in its report): {'stock': {item: wanted}, 'reciprocity_full': [peers]}.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
   public lines only when the peer is close enough to hear (r1_act 'near'), retried for RETRY_WINDOW_S.
 - Humans and the graphical observer are never addressed or answered.
 """
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -35,6 +41,7 @@ GREET_COOLDOWN_S = 30 * 60
 GREET_DEFER_S = 5
 MAX_PER_HOUR = 30
 STALE_S = 60      # greet a peer at most this long after it came into view; answer lines at most this old
+PARTY_SAY_TRIES = 3  # resends of a fixed party line refused by r1_act's 5 s gap
 RETRY_S = 6       # between attempts while the peer is still too far (r1_act checks the distance)
 RETRY_WINDOW_S = 30
 CONFIRM_S = 20
@@ -59,6 +66,23 @@ REQUEST = 'Could you spare {n} {name}?'
 OFFER = 'Sure, sending {n} {name}.'
 DECLINE = "Sorry, I can't spare {name} now."
 NAMES = {name: item for item, (name, _) in STOCK.items()}
+RESERVE_ZENY = 300    # a buyer never pays below this (consumables for one outing)
+SALE = 'I can sell {n} {name} for {z} zeny.'
+ACCEPT, REFUSE = 'Deal.', 'No thanks.'
+SALE_RE = re.compile(r'^I can sell ([1-9]) (.+) for (\d{1,4}) zeny\.$')
+
+
+def npc_prices(path=Path(__file__).resolve().parent.parent/'config/p5-loot.json'):
+    """item -> (NPC sell, NPC buy) for the STOCK consumables, from the pinned item table."""
+    try:
+        items = json.loads(Path(path).read_text(encoding='utf-8'))['items']
+    except (OSError, ValueError, KeyError):
+        return {}
+    return {i: (items[str(i)]['sell'], items[str(i)]['buy']) for i in STOCK if str(i) in items}
+
+
+NPC = npc_prices()
+PRICE = {i: math.ceil((sell + buy) / 2) for i, (sell, buy) in NPC.items()}  # per unit
 REQUEST_RE = re.compile(r'^Could you spare ([1-9]) (.+)\?$')
 OFFER_RE = re.compile(r'^Sure, sending ([1-9]) (.+)\.$')
 DECLINE_RE = re.compile(r"^Sorry, I can't spare (.+) now\.$")
@@ -70,8 +94,9 @@ def party_name(leader):
 
 class SocialController:
     def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None,
-                 ledger=None, server_count=None):
+                 ledger=None, server_count=None, fixture=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
+        self.fixture = fixture or {}  # declared test adjustments (r3_pair), never game facts
         self.ledger, self.server_count = ledger, server_count  # deals: own journal and own saved-count reader
         self.peers = {p for p in peers if p != me}
         self.ignore = set(ignore)
@@ -93,6 +118,9 @@ class SocialController:
         self.give = None       # own gift to start {'peer', 'item', 'amount', 'at'}
         self.verify = None     # a completed deal waiting for the server's saved count {'id', 'item', 'until', 'next'}
         self.deal_log = []     # reconciled outcomes, for reports
+        self.sale = None       # own sale offer waiting for 'Deal.' {'peer', 'item', 'amount', 'zeny', 't'}
+        self.resay = None      # a party line r1_act refused for its gap: {'kind', 'peer', 'text', 'about', 'at', 'tries'}
+        self.sale_heard = None # a peer's sale offer {'peer', 'item', 'amount', 'zeny', 't'}
 
     # -- persistence of what must survive a restart (cooldowns, hourly count)
     def _load(self):
@@ -201,17 +229,21 @@ class SocialController:
     def have(self, item):
         return int(((self.sample or {}).get('inventory') or {}).get(str(item), 0))
 
-    def _deal_act(self, action, peer, item, amount, now):
+    def want(self, item):
+        return int((self.fixture.get('stock') or {}).get(str(item), STOCK[item][1]))
+
+    def _deal_act(self, action, peer, item, amount, now, zeny=0):
         key = f'{action}-{peer.lower()}-{int(now * 1000) % 10**9}'
         role = 'give' if action == 'deal_give' else 'receive'
         if self.ledger:
             try:
-                self.ledger.begin(key, peer, role, item, amount)
+                self.ledger.begin(key, peer, role, item, amount, zeny)
             except RuntimeError:
                 return None  # an unreconciled deal: no new one
         request = {'id': key, 'action': action, ('to' if role == 'give' else 'from'): peer, 'item': item,
-                   'amount': amount}
-        self.inflight = {'id': key, 'sent': now, 'peer': peer, 'kind': action, 'text': '', 'item': item}
+                   'amount': amount, 'zeny': zeny}
+        self.inflight = {'id': key, 'sent': now, 'peer': peer, 'kind': action, 'text': '', 'item': item,
+                         'amount': amount, 'zeny': zeny}
         return request
 
     def _deal_result(self, f, e, now):
@@ -219,20 +251,27 @@ class SocialController:
         ok = e['type'] == 'act_done' and e.get('result') == 'complete'
         status = None
         if self.ledger:
-            status = (self.ledger.completed(f['id'], e.get('before'), e.get('after')) if ok
+            status = (self.ledger.completed(f['id'], e.get('before'), e.get('after'), e.get('zeny_before'),
+                                            e.get('zeny_after')) if ok
                       else self.ledger.failed(f['id'], e.get('before'), e.get('after'), e.get('error', '')))
         if ok and status == 'pending':
-            self.verify = {'id': f['id'], 'item': f['item'], 'peer': f['peer'], 'role': role,
-                           'until': now + VERIFY_S, 'next': now}
+            self.verify = {'id': f['id'], 'item': f['item'], 'peer': f['peer'], 'role': role, 'amount': f.get('amount'),
+                           'zeny': f.get('zeny', 0), 'until': now + VERIFY_S, 'next': now}
         elif ok and not self.ledger:
-            self._deal_done(f['peer'], role, 'completed')
+            self._deal_done(f['peer'], role, 'completed', item=f['item'], amount=f.get('amount'), zeny=f.get('zeny', 0))
         else:
             self._deal_done(f['peer'], role, status or 'failed', e.get('error'))
 
-    def _deal_done(self, peer, role, status, error=None):
-        self.deal_log.append({'peer': peer, 'role': role, 'status': status, 'error': error})
+    def _deal_done(self, peer, role, status, error=None, item=None, amount=None, zeny=0):
+        entry = {'peer': peer, 'role': role, 'status': status, 'error': error, 'kind': 'sale' if zeny else 'gift'}
+        if zeny and item in NPC and amount:
+            sell, buy = NPC[item]
+            # value against the NPC: what the seller earns over selling to the shop, what the buyer saves
+            entry.update(zeny=zeny, value=zeny - amount * sell if role == 'give' else amount * buy - zeny)
+        self.deal_log.append(entry)
         if status == 'completed':
-            self._bump(peer, 'helps_given' if role == 'give' else 'helps_received')
+            if not zeny:
+                self._bump(peer, 'helps_given' if role == 'give' else 'helps_received')
             self._bump(peer, 'deals_ok')
         elif status != 'not_applied':
             self._bump(peer, 'deals_failed')
@@ -243,7 +282,8 @@ class SocialController:
             return
         v['next'] = now + 3
         try:
-            status = self.ledger.check_server(v['id'], self.server_count(v['item']))
+            count, zeny = self.server_count(v['item'])
+            status = self.ledger.check_server(v['id'], count, zeny)
         except Exception:  # the database may be briefly unavailable: retry until the deadline
             status = 'pending'
         if status == 'pending' and now < v['until']:
@@ -252,12 +292,18 @@ class SocialController:
             self.ledger.give_up(v['id'], 'server count never matched the client')
             status = 'ambiguous'
         self.verify = None
-        self._deal_done(v['peer'], v['role'], status)
+        self._deal_done(v['peer'], v['role'], status, item=v['item'], amount=v.get('amount'), zeny=v.get('zeny', 0))
+
+    def _stocked(self):
+        """A connected sample with its inventory loaded (the first ones after login carry an empty one)."""
+        return bool(self.sample and self.sample.get('inventory'))
 
     def _surplus(self, item):
-        return self.have(item) - STOCK[item][1] if item in STOCK and self.sample else 0
+        return self.have(item) - self.want(item) if item in STOCK and self.sample else 0
 
     def _reciprocity_ok(self, peer):
+        if peer in (self.fixture.get('reciprocity_full') or ()):
+            return False
         r = self.relations.summary(peer) if self.relations else {}
         return (r.get('helps_given') or 0) - (r.get('helps_received') or 0) < RECIPROCITY_MAX
 
@@ -268,35 +314,62 @@ class SocialController:
         if self.verify:
             return None  # one deal at a time, reconciled before anything else
         blocked = bool(self.ledger and self.ledger.blocked())
+        if self.resay and now >= self.resay['at']:
+            r, self.resay = self.resay, None
+            request = self._party_say(r['kind'], r['peer'], r['text'], now, r['about'])
+            self.inflight['tries'] = r['tries']
+            return request
         if self.offer:
             o, self.offer = self.offer, None
             a = self.ask
             if a and a['peer'] == o['peer'] and a['item'] == o['item'] and o['amount'] == a['amount'] \
                     and now - o['t'] <= 30 and not blocked:
                 self.ask = None
-                return self._deal_act('deal_expect', o['peer'], o['item'], o['amount'], now)
+                return self._deal_act('deal_expect', o['peer'], o['item'], o['amount'], now, o.get('zeny', 0))
+        if self.sale_heard:
+            h, self.sale_heard = self.sale_heard, None
+            a = self.ask
+            if a and a['peer'] == h['peer'] and a['item'] == h['item'] and a['amount'] == h['amount'] \
+                    and now - h['t'] <= 30:
+                sell_buy = NPC.get(h['item'])
+                zeny = int((self.sample or {}).get('zeny') or 0)
+                fair = sell_buy and h['zeny'] <= h['amount'] * sell_buy[1]
+                accept = bool(fair and zeny - h['zeny'] >= RESERVE_ZENY and not blocked)
+                if not accept:
+                    self.ask = None
+                return self._party_say('accept' if accept else 'refuse', h['peer'], ACCEPT if accept else REFUSE, now, h)
         if self.give and now >= self.give['at']:
             g, self.give = self.give, None
             if not blocked and self._surplus(g['item']) >= g['amount'] and g['peer'] in self.present:
-                return self._deal_act('deal_give', g['peer'], g['item'], g['amount'], now)
+                return self._deal_act('deal_give', g['peer'], g['item'], g['amount'], now, g.get('zeny', 0))
+        if self.sale and now - self.sale['t'] > 60:
+            self.sale = None
         if self.request:
             r, self.request = self.request, None
             if now - r['t'] > 30 or not self.in_party(r['peer']):
                 return None
+            if not self._stocked():
+                self.request = r  # the inventory arrives a few seconds after login: answer once it is known
+                return None
             name = STOCK[r['item']][0] if r['item'] in STOCK else None
-            yes = (name and not blocked and self._fit() and self._surplus(r['item']) >= r['amount']
-                   and r['amount'] <= ASK_MAX and self._reciprocity_ok(r['peer']))
-            text = OFFER.format(n=r['amount'], name=name) if yes else DECLINE.format(name=name or 'that')
-            return self._party_say('offer' if yes else 'decline', r['peer'], text, now, r)
+            can = (name and not blocked and self._fit() and self._surplus(r['item']) >= r['amount']
+                   and r['amount'] <= ASK_MAX)
+            if can and self._reciprocity_ok(r['peer']):
+                return self._party_say('offer', r['peer'], OFFER.format(n=r['amount'], name=name), now, r)
+            if can and r['item'] in PRICE:  # no more gifts to this peer for now: sell instead (E5)
+                zeny = r['amount'] * PRICE[r['item']]
+                self.sale = {**r, 'zeny': zeny, 't': now}
+                return self._party_say('sell', r['peer'], SALE.format(n=r['amount'], name=name, z=zeny), now, self.sale)
+            return self._party_say('decline', r['peer'], DECLINE.format(name=name or 'that'), now, r)
         if self.ask and now - self.ask['t'] > ASK_WAIT_S:
             self.ask = None
-        if self.ask or blocked or not self.sample or not self._fit():
+        if self.ask or blocked or not self._stocked() or not self._fit():
             return None
         for peer in sorted(self.peers):
             if peer in self.ignore or peer not in self.present or not self.in_party(peer):
                 continue
-            for item, (name, want) in sorted(STOCK.items()):
-                have = self.have(item)
+            for item, (name, _) in sorted(STOCK.items()):
+                have, want = self.have(item), self.want(item)
                 if have < want and now - self.asked.get(item, -ASK_COOLDOWN_S) >= ASK_COOLDOWN_S:
                     amount = min(want - have, ASK_MAX)
                     self.asked[item] = now
@@ -355,7 +428,7 @@ class SocialController:
                 f, self.inflight = self.inflight, None
                 if f['kind'] in ('deal_give', 'deal_expect'):
                     self._deal_result(f, e, now)
-                elif f['kind'] in ('ask', 'offer', 'decline'):
+                elif f['kind'] in ('ask', 'offer', 'decline', 'sell', 'accept', 'refuse'):
                     if kind == 'act_done':
                         self.state['sent'].append(e['t'])
                         self._save()
@@ -364,7 +437,19 @@ class SocialController:
                             a = f['about']
                             self.give = {'peer': a['peer'], 'item': a['item'], 'amount': a['amount'],
                                          'at': e['t'] + GIVE_DELAY_S}
-                    elif f['kind'] == 'ask':
+                        elif f['kind'] == 'accept':  # agreed to buy: arm the paying side now
+                            h = f['about']
+                            self.ask = None
+                            self.offer = {'peer': h['peer'], 'item': h['item'], 'amount': h['amount'],
+                                          'zeny': h['zeny'], 't': e['t']}
+                            self.ask = {'peer': h['peer'], 'item': h['item'], 'amount': h['amount'], 't': e['t']}
+                    elif f['kind'] != 'ask':
+                        # an answer refused by r1_act's gap between lines: say it again once the gap has passed
+                        tries = f.get('tries', 0) + 1
+                        if tries <= PARTY_SAY_TRIES and str(e.get('error', '')).startswith('rate limit'):
+                            self.resay = {'kind': f['kind'], 'peer': f['peer'], 'text': f['text'],
+                                          'about': f['about'], 'at': now + RETRY_S, 'tries': tries}
+                    else:
                         # not sent (e.g. r1_act's gap after a chat line): ask again in a few seconds
                         self.ask = None
                         self.asked[f['about']['item']] = now - ASK_COOLDOWN_S + RETRY_S
@@ -456,6 +541,18 @@ class SocialController:
         m = OFFER_RE.match(text)
         if m and m.group(2) in NAMES:
             self.offer = {'peer': peer, 'item': NAMES[m.group(2)], 'amount': int(m.group(1)), 't': e['t']}
+            return
+        m = SALE_RE.match(text)
+        if m and m.group(2) in NAMES:
+            self.sale_heard = {'peer': peer, 'item': NAMES[m.group(2)], 'amount': int(m.group(1)),
+                               'zeny': int(m.group(3)), 't': e['t']}
+            return
+        s = self.sale
+        if s and s['peer'] == peer and text in (ACCEPT, REFUSE):
+            self.sale = None
+            if text == ACCEPT:
+                self.give = {'peer': peer, 'item': s['item'], 'amount': s['amount'], 'zeny': s['zeny'],
+                             'at': e['t'] + GIVE_DELAY_S}
             return
         m = DECLINE_RE.match(text)
         if m and self.ask and self.ask['peer'] == peer and m.group(1) == STOCK[self.ask['item']][0]:

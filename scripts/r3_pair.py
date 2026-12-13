@@ -69,11 +69,12 @@ def party(by_bot):
                 'formed_now': formed}
 
 
-def deal(by_bot, ledger_status=None):
+def deal(by_bot, ledger_status=None, paid=False):
     """S5: one gift completed on both sides (r1_act) and reconciled by each bot's own ledger with the
     server's saved inventory. ledger_status(bot, id) -> status (the runner reads both ledgers as a verifier)."""
     done = {b: [e for e in ev if e['type'] == 'act_done' and e.get('result') == 'complete'
-                and e.get('action') in ('deal_give', 'deal_receive')] for b, ev in by_bot.items()}
+                and e.get('action') in ('deal_give', 'deal_receive') and (not paid or (e.get('zeny') or 0) > 0)]
+            for b, ev in by_bot.items()}
     failed = {b: [e.get('error') for e in ev if e['type'] == 'act_failed' and str(e.get('action', '')).startswith('deal_')]
               for b, ev in by_bot.items()}
     asks = [f"{b}: {e.get('text')}" for b, ev in by_bot.items() for e in ev
@@ -81,7 +82,8 @@ def deal(by_bot, ledger_status=None):
     status = {b: [ledger_status(b, e['id']) if ledger_status else None for e in d] for b, d in done.items()}
     roles = {e['action'] for d in done.values() for e in d}
     ok = roles == {'deal_give', 'deal_receive'} and all(st and all(x == 'completed' for x in st) for st in status.values())
-    return ok, {'deals': {b: [{k: e.get(k) for k in ('action', 'peer', 'item', 'amount', 'before', 'after', 'seconds')}
+    return ok, {'deals': {b: [{k: e.get(k) for k in ('action', 'peer', 'item', 'amount', 'before', 'after', 'zeny',
+                                                     'zeny_before', 'zeny_after', 'seconds')}
                               for e in d] for b, d in done.items()},
                 'ledger': status, 'failed': failed, 'party_lines': asks}
 
@@ -102,7 +104,12 @@ def ledger_reader(runtime):
     return status
 
 
-GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party, 'deal': deal}
+def sale(by_bot, ledger_status=None):
+    """E5: one paid deal (zeny > 0) completed on both sides and reconciled (items and zeny) by both ledgers."""
+    return deal(by_bot, ledger_status, paid=True)
+
+
+GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party, 'deal': deal, 'sale': sale}
 
 
 SOLO_KILLS_PER_H = {'tarin': 305, 'nilo': 413}  # S1, 15 min, both on prt_fild08 without a party
@@ -162,10 +169,11 @@ class Stall:
     for GOAL_IDLE_S once both are in game; while holding, a bot without a kill and without moving for
     HOLD_IDLE_S. Prints one status line per STATUS_S (elapsed, kills, position, last social event age)."""
     GOAL_IDLE_S, HOLD_IDLE_S, STATUS_S = 150, 240, 60
-    SOCIAL = ('seen', 'chat', 'act_done', 'act_failed', 'party_state', 'party_invite', 'party_change', 'deal_offer')
+    # 'map' counts as progress: a bot on a supply run (town and back) is busy, not stuck
+    SOCIAL = ('seen', 'chat', 'act_done', 'act_failed', 'party_state', 'party_invite', 'party_change', 'deal_offer', 'map')
 
-    def __init__(self, since):
-        self.since, self.status_t = since, since
+    def __init__(self, since, meet_map=None):
+        self.since, self.status_t, self.meet_map = since, since, meet_map
 
     def check(self, by_bot, now, goal):
         social = [e['t'] for ev in by_bot.values() for e in ev if e['type'] in self.SOCIAL]
@@ -185,7 +193,10 @@ class Stall:
         if goal:
             ready = [min(e['t'] for e in ev if e['type'] == 'sample') for ev in by_bot.values()
                      if any(e['type'] == 'sample' for e in ev)]
-            if len(ready) == len(by_bot) and now - max(social + ready) > self.GOAL_IDLE_S:
+            # while a bot is away from the meeting map (supplying), the clock restarts
+            away = [now for ev in by_bot.values() for e in [next((x for x in reversed(ev) if x['type'] == 'sample'), None)]
+                    if e and self.meet_map and e.get('map') != self.meet_map]
+            if len(ready) == len(by_bot) and now - max(social + ready + away) > self.GOAL_IDLE_S:
                 return self._alert(f'no social progress for {self.GOAL_IDLE_S} s before the goal', rows)
         else:
             idle = [b for b, r in rows.items() if r['in_game'] and r['idle_s'] > self.HOLD_IDLE_S]
@@ -242,6 +253,9 @@ def main():
     ap.add_argument('--hold-seconds', type=int, default=0,
                     help='keep both bots playing this long after the goal (e.g. hunting as a party), then stop')
     ap.add_argument('--leave-party', action='store_true', help='both bots leave their party before stopping')
+    ap.add_argument('--fixture', type=json.loads, default=None,
+                    help='declared test adjustments per character, e.g. \'{"Tarin": {"stock": {"507": 20}}}\'; '
+                         'written to runtime/shared/r3-fixture.json for this run only and recorded in the report')
     ap.add_argument('--ram-min-gib', type=float, default=0.5)
     ap.add_argument('--out', type=Path, help='report path (default <runtime>/shared/r3-<goal>-<time>.json)')
     args = ap.parse_args()
@@ -249,8 +263,12 @@ def main():
     base = [PY, str(ROOT/'scripts/run_r1.py')]
     started = time.time()
     report = {'goal': args.goal, 'meet': args.meet, 'started': started, 'steps': []}
-    if args.goal in ('conversation', 'party', 'deal'):  # a party needs a peer that talked: replies need the model
+    if args.goal in ('conversation', 'party', 'deal', 'sale'):  # a party needs a peer that talked: replies need the model
         report['chat_model_load_s'] = warm_chat_model()
+    fixture_path = runtime/'shared/r3-fixture.json'
+    if args.fixture:
+        fixture_path.write_text(json.dumps(args.fixture, indent=1), encoding='utf-8')
+        report['fixture'] = args.fixture
     meet = run_r1.set_meet(runtime, args.meet, args.max_seconds + 600)
     report['meet_box'] = meet
     watchers = {}
@@ -271,11 +289,12 @@ def main():
                                                       '--ram-min-gib', str(args.ram_min_gib), '--summary', str(summary)],
                                               cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), summary)
         met, detail = False, None
-        watch_ = Stall(time.time())
+        watch_ = Stall(time.time(), meet['map'])
         while time.time() - started < args.max_seconds + 60:
             time.sleep(POLL_S)
             by_bot = {b: events_since(runtime, b, started) for b in BOTS}
-            met, detail = (deal(by_bot, ledger_reader(runtime)) if args.goal == 'deal' else GOALS[args.goal](by_bot))
+            met, detail = (GOALS[args.goal](by_bot, ledger_reader(runtime)) if args.goal in ('deal', 'sale')
+                           else GOALS[args.goal](by_bot))
             if met or any(w.poll() is not None for w, _ in watchers.values()):
                 break
             alert = watch_.check(by_bot, time.time(), goal=True)
@@ -316,6 +335,7 @@ def main():
             report.setdefault('bots', {})[bot] = {k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'resources', 'deaths',
                                                                        'unexpected', 'disconnects', 'social_requests')}
         run_r1.set_meet(runtime, None, 0)
+        fixture_path.unlink(missing_ok=True)
     by_bot = {b: events_since(runtime, b, started) for b in BOTS}
     report['timeline'] = timeline(by_bot)
     report['ended'] = time.time()

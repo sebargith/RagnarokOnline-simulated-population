@@ -292,15 +292,16 @@ class Party(Base):
 
 class Gift(Base):
     """S5: need -> fixed request on party chat -> surplus check -> offer -> deal -> ledger reconciled."""
-    def bot(self, me, inventory, server=None):
+    def bot(self, me, inventory, server=None, fixture=None, zeny=1000):
         from agent.deals import DealLedger
         ledger = DealLedger(Path(self.tmp.name)/f'{me}-deals.sqlite', me, clock=self.clock)
         c = SocialController(me, ['Tarin', 'Nilo'], Path(self.tmp.name)/f'{me}.json', ignore=['Visitor'], clock=self.clock,
                              relations=Relations(Path(self.tmp.name)/f'{me}.sqlite', me, clock=self.clock), ledger=ledger,
-                             server_count=lambda item: server[item] if server else None)
+                             server_count=lambda item: (server[item], server.get('zeny', 0)) if server else None,
+                             fixture=fixture)
         peer = 'Nilo' if me == 'Tarin' else 'Tarin'
         c.step([{'type': 'sample', 'connected': True, 'hp': 90, 'hp_max': 100, 'dead': 0, 'inventory': inventory,
-                 't': self.clock.t},
+                 'zeny': zeny, 't': self.clock.t},
                 {'type': 'party_state', 'joined': True, 'party': 'Nilo group', 'leader': 'Nilo', 'members': ['Nilo', 'Tarin'],
                  'online': ['Nilo', 'Tarin'], 't': self.clock.t}, seen(peer, self.clock.t)])
         c.inflight, c.ask = None, None  # drop the greeting or a first request
@@ -342,7 +343,7 @@ class Gift(Base):
             self.clock.t += 3
             tarin.step([])
             self.assertEqual(tarin.ledger.get(expect['id'])['status'], 'completed')
-            nilo.server_count = lambda item: 5
+            nilo.server_count = lambda item: (5, 0)
             nilo.step([done(give, 6, 5)])
             self.assertEqual(nilo.ledger.get(give['id'])['status'], 'completed')
             self.assertEqual((nilo.relations.summary('Tarin')['helps_given'], tarin.relations.summary('Nilo')['helps_received']),
@@ -361,7 +362,7 @@ class Gift(Base):
             for _ in range(3):
                 nilo.relations.bump('Tarin', 'helps_given')
             r = nilo.step([self.party_line('Tarin', 'Could you spare 1 Fly Wing?')])
-            self.assertTrue(r['text'].startswith('Sorry'))
+            self.assertEqual(r['text'], 'I can sell 1 Fly Wing for 45 zeny.')  # E5: no more gifts, a sale instead
             self.clock.t += 6
             nilo.step([self.done(r)])
             # free text, humans and unknown items mean nothing
@@ -382,6 +383,86 @@ class Gift(Base):
             self.assertIsNone(tarin.step([self.done(ask, ok=False, error='rate limit: too soon')]))
             self.clock.t += RETRY_S
             self.assertEqual(tarin.step([])['text'], 'Could you spare 1 Fly Wing?')
+        finally:
+            tarin.close()
+
+    def test_sale_when_gifts_are_capped_reconciles_items_and_zeny(self):
+        tarin_server = {507: 16, 'zeny': 1000}
+        tarin = self.bot('Tarin', {'601': 3, '512': 50, '507': 16}, tarin_server, fixture={'stock': {'507': 20}})
+        nilo = self.bot('Nilo', {'601': 6, '512': 50, '507': 23}, {507: 20, 'zeny': 542},
+                        fixture={'reciprocity_full': ['Tarin']}, zeny=500)
+        try:
+            self.clock.t += 1
+            ask = tarin.step([])
+            self.assertEqual(ask['text'], 'Could you spare 3 Red Herb?')
+            self.clock.t += 1
+            tarin.step([self.done(ask)])
+            sell = nilo.step([self.party_line('Tarin', ask['text'])])
+            self.assertEqual(sell['text'], 'I can sell 3 Red Herb for 42 zeny.')  # 14 z each: midway 9..18
+            self.clock.t += 1
+            nilo.step([self.done(sell)])
+            accept = tarin.step([self.party_line('Nilo', sell['text'])])
+            self.assertEqual(accept['text'], 'Deal.')
+            self.clock.t += 1
+            expect = tarin.step([self.done(accept)])  # 'Deal.' sent: arm the paying side at once
+            self.assertEqual((expect['action'], expect['amount'], expect['zeny']), ('deal_expect', 3, 42))
+            self.assertIsNone(nilo.step([self.party_line('Tarin', 'Deal.')]))
+            self.clock.t += 3
+            give = nilo.step([])
+            self.assertEqual((give['action'], give['amount'], give['zeny']), ('deal_give', 3, 42))
+            self.clock.t += 20
+            done = lambda r, b, a, zb, za: {'type': 'act_done', 'id': r['id'], 'result': 'complete', 'before': b,
+                                            'after': a, 'zeny_before': zb, 'zeny_after': za, 't': self.clock.t}
+            tarin_server.update({507: 19, 'zeny': 958})
+            tarin.step([done(expect, 16, 19, 1000, 958)])
+            nilo.step([done(give, 23, 20, 500, 542)])
+            self.assertEqual((tarin.ledger.get(expect['id'])['status'], nilo.ledger.get(give['id'])['status']),
+                             ('completed', 'completed'))
+            self.assertEqual((tarin.deal_log[-1]['value'], nilo.deal_log[-1]['value']), (12, 15))  # saved 54-42, earned 42-27
+        finally:
+            tarin.close(); nilo.close()
+
+    def test_deal_answer_refused_by_the_chat_gap_is_said_again(self):
+        # live E5 run 1: 'Deal.' came 2 s after the request, r1_act refused it (5 s gap) and the sale stalled
+        tarin = self.bot('Tarin', {'601': 3, '512': 50, '507': 16}, fixture={'stock': {'507': 20}})
+        try:
+            self.clock.t += 1
+            ask = tarin.step([])
+            self.clock.t += 1
+            tarin.step([self.done(ask)])
+            accept = tarin.step([self.party_line('Nilo', 'I can sell 3 Red Herb for 42 zeny.')])
+            self.clock.t += 1
+            self.assertIsNone(tarin.step([self.done(accept, ok=False, error='rate limit: too soon')]))
+            self.clock.t += RETRY_S
+            again = tarin.step([])
+            self.assertEqual((again['channel'], again['text']), ('party', 'Deal.'))
+            self.clock.t += 1
+            expect = tarin.step([self.done(again)])
+            self.assertEqual((expect['action'], expect['amount'], expect['zeny']), ('deal_expect', 3, 42))
+        finally:
+            tarin.close()
+
+    def test_request_waits_for_the_inventory_after_login(self):
+        # live E5 run 4: Nilo's first sample after login had an empty inventory and it declined a sale it could make
+        nilo = self.bot('Nilo', {}, fixture={'reciprocity_full': ['Tarin']})
+        try:
+            self.assertIsNone(nilo.step([self.party_line('Tarin', 'Could you spare 3 Red Herb?')]))
+            self.clock.t += 5
+            r = nilo.step([{'type': 'sample', 'connected': True, 'hp': 90, 'hp_max': 100, 'dead': 0,
+                            'inventory': {'507': 30, '512': 50, '601': 6}, 'zeny': 500, 't': self.clock.t}])
+            self.assertEqual(r['text'], 'I can sell 3 Red Herb for 42 zeny.')
+        finally:
+            nilo.close()
+
+    def test_buyer_refuses_a_price_over_the_npc_or_below_its_reserve(self):
+        tarin = self.bot('Tarin', {'601': 3, '512': 50, '507': 16}, fixture={'stock': {'507': 20}}, zeny=320)
+        try:
+            self.clock.t += 1
+            ask = tarin.step([])
+            self.clock.t += 1
+            tarin.step([self.done(ask)])
+            r = tarin.step([self.party_line('Nilo', 'I can sell 3 Red Herb for 42 zeny.')])
+            self.assertEqual(r['text'], 'No thanks.')  # 320 - 42 would leave less than the 300 reserve
         finally:
             tarin.close()
 

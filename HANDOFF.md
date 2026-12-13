@@ -1,5 +1,5 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-13 por Claude (R3: S0–S2 cerrados; banco de pruebas de pareja).
+Actualizado: 2026-12-13 por Claude (R3 cerrado; E5 mínimo hecho).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con economía E5.
@@ -31,13 +31,13 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 - rAthena/MariaDB se arrancan con scripts/m1.py de la RAÍZ (el del checkout no resuelve vendor).
 - R3 aprobado: chat en inglés; entre compañeros de grupo se regala el excedente. Lote G requiere OK del usuario.
 ## Pendientes
-- R3/E5 sin empezar. E4 (refinado) opcional. P4 (búsqueda web) sin integrar.
+- R3 y E5 mínimo hechos. E4 (refinado) opcional. P4 (búsqueda web) sin integrar.
 - No demostrados en vivo: ≥ 4 h, muerte nueva con reaparición, r1_flee sin alas, recarga y equipo desde el lote B.
 - Verificar procesos, servicios y recursos antes de cualquier ejecución.
 ## Próxima acción
-R3 cerrado (2026-12-13; S6 por decisión del usuario, docs/evidence/R3-two-agents.md). Siguiente: elegir con el
-usuario entre mejora R3 (chat de grupo), E5 (mercado), escala a 3 bots o la prueba larga ≥ 4 h (docs/ROADMAP.md).
-Ahora no hay grupo; Tarin tiene 3 Fly Wings; los registros de tratos (runtime/<bot>/deals.sqlite) están conciliados.
+R3 cerrado (2026-12-13; S6 por decisión del usuario, docs/evidence/R3-two-agents.md). E5 mínimo hecho (docs/E5_DESIGN.md:
+venta 3 Red Herb por 42 z, conciliada). Siguiente: elegir con el usuario entre mejora R3 (chat de grupo), escala a 3 bots o la prueba larga ≥ 4 h (docs/ROADMAP.md).
+Ahora no hay grupo; Tarin 25 Red Herb y 976 z, Nilo 27 y 4111 z; los registros de tratos (runtime/<bot>/deals.sqlite) están conciliados.
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
 docs/CURRENT_STATE.md; docs/ROADMAP.md; docs/ARCHITECTURE.md; docs/research/AUDIT-2026-12.md.

@@ -315,6 +315,24 @@ step();                                    # accepts
 %Globals::currentDeal = (name => 'Tarin', other => {601 => {amount => 2}}, other_finalize => 1);
 step();
 push @LOG, '|';
+# a sale: the buyer pays only against the exact offer; the seller trades only for exactly the price
+%Globals::currentDeal = (); $Globals::char->{zeny} = 30;
+request('{"id":"e","action":"deal_expect","from":"Tarin","item":601,"amount":1,"zeny":42}');  # cannot pay
+$Globals::char->{zeny} = 1000;
+request('{"id":"f","action":"deal_expect","from":"Tarin","item":601,"amount":1,"zeny":42}');
+%Globals::currentDeal = (name => 'Tarin', other => {601 => {amount => 1}}, other_finalize => 1);
+step();                                    # pays 42 and finalizes
+$Globals::currentDeal{you_finalize} = 1;
+step();                                    # trades
+%Globals::currentDeal = (); hook('complete_deal'); step(); step(); step();
+push @LOG, '|';
+$wing->{amount} = 5; $tarin->{pos_to} = {x => 101, y => 100};
+request('{"id":"g","action":"deal_give","to":"Tarin","item":601,"amount":1,"zeny":42}');
+step();                                    # requests
+%Globals::currentDeal = (name => 'Tarin'); step(); step();   # adds, finalizes
+@Globals::currentDeal{qw(you_finalize other_finalize other_zeny)} = (1, 1, 40);
+step();                                    # 40 instead of 42: cancels
+push @LOG, '|';
 # nobody expects this one: refused after the grace period
 %Globals::currentDeal = ();
 %Globals::incomingDeal = (name => 'Stranger'); hook('incoming_deal');
@@ -327,10 +345,15 @@ class Act(unittest.TestCase):
     def test_deals_are_gifts_of_consumables_step_by_step(self):
         out, events = self.run_perl(DEAL_CHECK)
         self.assertEqual(out, 'ai:1,|,route,deal,add:1,sendDealAddItem,sendDealFinalize,sendDealTrade,ai:2,|,'
-                              'ai:1,sendDealReply,sendCurrentDealCancel,ai:2,|,sendDealReply')
+                              'ai:1,sendDealReply,sendCurrentDealCancel,ai:2,|,'
+                              'ai:1,sendDealAddItem,sendDealFinalize,sendDealTrade,ai:2,|,'
+                              'ai:1,deal,add:1,sendDealAddItem,sendDealFinalize,sendCurrentDealCancel,ai:2,|,sendDealReply')
         got = [(e['type'], e['id'], e.get('error', '')) for e in events]
         self.assertEqual(got, [('act_failed', 'a', 'item not giftable'), ('act_failed', 'b', 'bad amount'),
-                               ('act_done', 'c', ''), ('act_failed', 'd', 'offer does not match')])
+                               ('act_done', 'c', ''), ('act_failed', 'd', 'offer does not match'),
+                               ('act_failed', 'e', 'not enough zeny'), ('act_done', 'f', ''),
+                               ('act_failed', 'g', 'peer zeny does not match')])
+        self.assertEqual((events[5]['zeny'], events[5]['action']), (42, 'deal_receive'))
         done = events[2]
         self.assertEqual({k: done[k] for k in ('action', 'peer', 'item', 'amount', 'before', 'after', 'result')},
                          {'action': 'deal_give', 'peer': 'Tarin', 'item': 601, 'amount': 1, 'before': 6, 'after': 5,

@@ -46,6 +46,14 @@ class Summary(unittest.TestCase):
         self.assertEqual(sorted(kinds), ['inventory_loss', 'inventory_loss', 'npc_dialog_outside_supply',
                                          'zeny_change_outside_supply'])
 
+    def test_zeny_moved_by_a_trade_is_expected(self):
+        # live E5: the 42 z of a sale stopped both supervisors as 'zeny_change_outside_supply'
+        events = [sample(0), {'t': 30, 'type': 'deal_result', 'result': 'complete'},
+                  {'t': 30, 'type': 'zeny', 'zeny': 73, 'change': 42, 'map': LOCK, 'ai': []}, sample(35, zeny=73),
+                  {'t': 90, 'type': 'zeny', 'zeny': 74, 'change': 1, 'map': LOCK, 'ai': []}]  # no trade near
+        kinds = [(u['kind'], u['t']) for u in run_r1.summarize(events, LOCK, 0)['unexpected']]
+        self.assertEqual(kinds, [('zeny_change_outside_supply', 90)])
+
     def test_fly_wing_used_by_teleport_is_expected(self):
         events = [sample(0, inv={'601': 1}), {'t': 2, 'type': 'teleport'}, sample(5, inv={})]
         self.assertEqual(run_r1.summarize(events, LOCK, 0)['unexpected'], [])

@@ -12,7 +12,7 @@ Estado verificado en [CURRENT_STATE](CURRENT_STATE.md); roadmap anterior (M0–M
 | **M0–M5** | Demos iniciales: entorno, conexión, inferencia, agente persistente, comunidad de 3 | Evidencia conservada; no acreditan autonomía general |
 | **P1–P5** | Agente nativo propio (viaje, caza, abastecimiento, progresión desde nivel 1) | P5 cumplido; código retirado el 2026-12-12 (en Git hasta bba4b7b) |
 | **R1–R3** | Revisión: OpenKore `auto` como ejecutor, LLM solo para decisiones de alto nivel | R1–R3 hechos (R3 cerrado por decisión del usuario, ver evidencia) |
-| **E1–E5** | Economía y equipo | E1–E3 hechos; E4 opcional; E5 dentro de R3 |
+| **E1–E5** | Economía y equipo | E1–E3 y E5 mínimo hechos; E4 opcional |
 
 ## Hecho
 
@@ -51,7 +51,8 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 
 - **E4** (opcional): refinado con riesgo controlado.
 - **Mejora R3** (no aplicada): conversar por chat de grupo entre miembros, para que hablen sin cruzarse.
-- **E5** (tras R3): mercado entre agentes, precios a partir de tiendas NPC y escasez observada.
+- **E5** ✅ mínimo (2026-12-13, [diseño y resultado](E5_DESIGN.md)): venta por chat de grupo a precio NPC medio,
+  conciliada en objetos y Zeny. Pendiente: precios por escasez, regateo, más de dos bots.
 - **Escala:** tercer agente, luego cinco; requiere el broker de inferencia y decidir cuándo llamar al LLM
   (argmax con temperamento por defecto; LLM solo en empates o una vez al día — auditoría, sección 6).
 - **Prueba larga** ≥ 4 h: aparcada por el usuario hasta que R3 funcione.

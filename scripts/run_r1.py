@@ -62,6 +62,7 @@ PLUGINS = 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_live,raise
 JOBS = {0: 'Novice', 1: 'Swordman'}  # OpenKore jobID -> classes the generator knows skill prefixes for
 RELOAD_CONFIRM_S = 60
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}
+DEAL_ZENY_MAX = 1000  # r1_act.pl ZENY_MAX: the most a trade may carry
 CONSUMED = {512, 507, 601}  # useSelf_item Apple/Red Herb, teleport Fly Wing
 RAM_MIN, GPU_MAX = 2 * 1024**3, 14336
 DEATHS_MAX, DEATH_WINDOW_S = 3, 900
@@ -570,6 +571,13 @@ PERSONAS = {
     'explorer': 'curious and friendly, loves new places and asking questions.'}
 
 
+def test_fixture(runtime, name):
+    """Declared test adjustments for this character from runtime/shared/r3-fixture.json (written and removed by
+    scripts/r3_pair.py --fixture); never present in normal play."""
+    data = load(runtime.resolve()/'shared/r3-fixture.json', {})
+    return data.get(name) or None
+
+
 def social_controller(runtime, chat=True):
     """R3 social controller of this character (agent/social.py): greets the other project bots and,
     with the local chat model, answers them in short bounded conversations. Its relationship memory
@@ -593,7 +601,8 @@ def social_controller(runtime, chat=True):
                             ignore=[observer] if observer else [], talker=talker,
                             relations=Relations(base/'social.sqlite', NAME),
                             ledger=DealLedger(base/'deals.sqlite', NAME),
-                            server_count=lambda item: server_count(runtime, NAME, item))
+                            server_count=lambda item: server_count(runtime, NAME, item),
+                            fixture=test_fixture(runtime, NAME))
 
 
 class EventTail:
@@ -676,8 +685,13 @@ def summarize(events, lock_map, started=None):
     levels = [e['level'] for e in samples if e.get('level')]
     exp = exp_gained(levels)
     unexpected = []
+    # E5 sales: zeny moves through an r1_act trade (capped at its ZENY_MAX), reconciled by the deal ledger
+    trades = [e['t'] for e in events if e['type'] == 'deal_result'
+              or (e['type'] in ('act_done', 'act_failed') and str(e.get('action', '')).startswith('deal_'))]
     for e in events:
         supply = SUPPLY_AI & set(e.get('ai', []))
+        if e['type'] == 'zeny' and abs(e.get('change') or 0) <= DEAL_ZENY_MAX and any(abs(e['t'] - t) <= 10 for t in trades):
+            continue
         if e['type'] == 'npc_talk' and not supply:
             unexpected.append({'t': e['t'], 'kind': 'npc_dialog_outside_supply', 'name': e['name'], 'map': e['map']})
         # The first stat packet after login reports the whole balance as a change.
