@@ -588,9 +588,12 @@ def social_controller(runtime, chat=True):
         from agent.conversation import Talker
         from inference.roles import build_role
         talker = Talker(build_role('chat'), NAME, PERSONAS[temperament(NAME)])
+    from agent.deals import DealLedger, server_count
     return SocialController(NAME, [c['name'] for c in CHARACTERS.values()], base/'social.json',
                             ignore=[observer] if observer else [], talker=talker,
-                            relations=Relations(base/'social.sqlite', NAME))
+                            relations=Relations(base/'social.sqlite', NAME),
+                            ledger=DealLedger(base/'deals.sqlite', NAME),
+                            server_count=lambda item: server_count(runtime, NAME, item))
 
 
 class EventTail:
@@ -681,6 +684,8 @@ def summarize(events, lock_map, started=None):
         if e['type'] == 'zeny' and not supply and e['change'] != e['zeny']:
             unexpected.append({'t': e['t'], 'kind': 'zeny_change_outside_supply', 'change': e['change'], 'map': e['map']})
     teleports = [e['t'] for e in events if e['type'] == 'teleport']
+    gifts = [(e['t'], e.get('item')) for e in events if e['type'] in ('act_done', 'act_failed')
+             and e.get('action') == 'deal_give']
     refits = [{'t': e['t'], 'id': e['id'], 'ok': e['ok'], 'lockMap': e['lockMap'], 'error': e['error']}
               for e in events if e['type'] == 'reloaded']
     for a, b in zip(samples, samples[1:]):
@@ -688,6 +693,8 @@ def summarize(events, lock_map, started=None):
             continue
         for item, amount in a['inventory'].items():
             lost = amount - b['inventory'].get(item, 0)
+            if any(a['t'] - 5 <= t <= b['t'] + 5 and g == int(item) for t, g in gifts):
+                continue  # R3 gift through r1_act, reconciled by the social controller
             if lost > 0 and not (int(item) in CONSUMED and (int(item) != 601 or any(a['t'] <= t <= b['t'] + 5 for t in teleports))):
                 unexpected.append({'t': b['t'], 'kind': 'inventory_loss', 'item': int(item), 'amount': lost, 'map': b['map']})
     hours = span / 3600 if span else 0

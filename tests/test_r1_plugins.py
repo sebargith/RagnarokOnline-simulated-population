@@ -264,7 +264,78 @@ print join('|', @FakeSender::SENT), "\n";
 """
 
 
+DEAL_CHECK = r"""
+BEGIN { package Plugins; our %h; sub register {} sub addHooks { shift; push @{$h{$_->[0]}}, $_->[1] for @_; 1 } sub delHooks {}
+        $INC{'Plugins.pm'} = 1; }
+package FakeNet; sub getState { Network::IN_GAME() }
+package FakeField; sub baseName { 'prt_fild08' }
+package FakeList; sub getItems { $_[0]{items} }
+package FakeChar; sub inventory { $_[0]{inv} } sub route { push @main::LOG, 'route' }
+package FakeSender; our $AUTOLOAD;
+sub AUTOLOAD { my $self = shift; (my $n = $AUTOLOAD) =~ s/.*:://; return if $n eq 'DESTROY'; push @main::LOG, $n }
+package main;
+our @LOG;
+do $ENV{R1_ACT} or die "load: $@ $!";
+my $t = 1000;
+{ no warnings 'redefine';
+  *R1Act::time = sub { $t };
+  *Misc::deal = sub { push @LOG, 'deal' }; *Misc::dealAddItem = sub { push @LOG, "add:$_[1]" };
+  *AI::clear = sub {}; *AI::is = sub { 0 }; *AI::state = sub { push @LOG, "ai:$_[0]" if @_; 2 }; }
+my $wing = {nameID => 601, amount => 6};
+$Globals::net = bless {}, 'FakeNet'; $Globals::field = bless {}, 'FakeField';
+$Globals::char = bless {pos_to => {x => 100, y => 100}, hp => 90, hp_max => 100,
+                        inv => bless({items => [$wing, {nameID => 1107, amount => 1, equipped => 1}]}, 'FakeList')}, 'FakeChar';
+$Globals::messageSender = bless {}, 'FakeSender';
+my $tarin = {name => 'Tarin', pos_to => {x => 105, y => 100}};
+$Globals::playersList = bless {items => [$tarin]}, 'FakeList';
+sub request { my ($r) = @_; open(my $fh, '>', "$ENV{R1_OBSERVER_DIR}/act.request") or die; print $fh $r; close $fh;
+              $t += 6; R1Act::tick() }
+sub step { $t += 1.1; R1Act::deal_tick() }
+sub hook { my $n = shift; $_->(undef, @_) for @{$Plugins::h{$n}} }
+request('{"id":"a","action":"deal_give","to":"Tarin","item":1107,"amount":1}');  # gear: refused
+request('{"id":"b","action":"deal_give","to":"Tarin","item":601,"amount":9}');
+request('{"id":"c","action":"deal_give","to":"Tarin","item":601,"amount":1}');   # Tarin 5 cells away
+push @LOG, '|';
+step();                                    # too far: walks
+$tarin->{pos_to} = {x => 102, y => 100};
+step();                                    # in range: requests the deal
+%Globals::currentDeal = (name => 'Tarin');
+step(); step();                            # adds the wing, then finalizes
+$Globals::currentDeal{you_finalize} = 1; $Globals::currentDeal{other_finalize} = 1;
+step();                                    # trades
+$wing->{amount} = 5; %Globals::currentDeal = ();
+hook('complete_deal');
+step(); step(); step();                    # settles, then reports
+push @LOG, '|';
+# receiver: a wrong offer is cancelled
+request('{"id":"d","action":"deal_expect","from":"Tarin","item":601,"amount":1}');
+%Globals::incomingDeal = (name => 'Tarin');
+step();                                    # accepts
+%Globals::incomingDeal = ();
+%Globals::currentDeal = (name => 'Tarin', other => {601 => {amount => 2}}, other_finalize => 1);
+step();
+push @LOG, '|';
+# nobody expects this one: refused after the grace period
+%Globals::currentDeal = ();
+%Globals::incomingDeal = (name => 'Stranger'); hook('incoming_deal');
+step(); $t += 11; step();
+print join(',', @LOG), "\n";
+"""
+
+
 class Act(unittest.TestCase):
+    def test_deals_are_gifts_of_consumables_step_by_step(self):
+        out, events = self.run_perl(DEAL_CHECK)
+        self.assertEqual(out, 'ai:1,|,route,deal,add:1,sendDealAddItem,sendDealFinalize,sendDealTrade,ai:2,|,'
+                              'ai:1,sendDealReply,sendCurrentDealCancel,ai:2,|,sendDealReply')
+        got = [(e['type'], e['id'], e.get('error', '')) for e in events]
+        self.assertEqual(got, [('act_failed', 'a', 'item not giftable'), ('act_failed', 'b', 'bad amount'),
+                               ('act_done', 'c', ''), ('act_failed', 'd', 'offer does not match')])
+        done = events[2]
+        self.assertEqual({k: done[k] for k in ('action', 'peer', 'item', 'amount', 'before', 'after', 'result')},
+                         {'action': 'deal_give', 'peer': 'Tarin', 'item': 601, 'amount': 1, 'before': 6, 'after': 5,
+                          'result': 'complete'})
+
     def run_perl(self, script):
         exe = perl()
         with tempfile.TemporaryDirectory() as temp:

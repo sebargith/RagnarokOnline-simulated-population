@@ -98,6 +98,18 @@ class Goals(unittest.TestCase):
         self.assertEqual((ok, d['formed_now']), (True, True))
         self.assertFalse(r3_pair.conversation({'tarin': [invite], 'nilo': []}, now=99)[1]['lines'])
 
+    def test_deal_needs_both_sides_complete_and_reconciled(self):
+        give = {'type': 'act_done', 'id': 'g', 'action': 'deal_give', 'result': 'complete', 'item': 601, 'amount': 1, 't': 1}
+        take = {'type': 'act_done', 'id': 'r', 'action': 'deal_receive', 'result': 'complete', 'item': 601, 'amount': 1, 't': 1}
+        ledgers = {'g': 'completed', 'r': 'pending'}
+        status = lambda bot, key: ledgers[key]
+        self.assertFalse(r3_pair.deal({'nilo': [give], 'tarin': []}, status)[0])
+        self.assertFalse(r3_pair.deal({'nilo': [give], 'tarin': [take]}, status)[0])   # not reconciled yet
+        ledgers['r'] = 'completed'
+        ok, d = r3_pair.deal({'nilo': [give], 'tarin': [take]}, status)
+        self.assertTrue(ok)
+        self.assertEqual(d['ledger'], {'nilo': ['completed'], 'tarin': ['completed']})
+
 
 if __name__ == '__main__':
     unittest.main()

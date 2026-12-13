@@ -251,8 +251,10 @@ function describe(e) {
       if (e.action === 'party_invite') return `Invitó a ${e.to} al grupo`;
       if (e.action === 'party_reply') return `${e.accept ? 'Aceptó' : 'Rechazó'} la invitación de «${e.party}»`;
       if (e.action === 'party_leave') return `Salió del grupo «${e.party}»`;
+      if (e.action === 'deal_give') return `Regaló ${e.amount} × ${item(e.item)} a ${e.peer} (${e.before} → ${e.after})`;
+      if (e.action === 'deal_receive') return `Recibió ${e.amount} × ${item(e.item)} de ${e.peer} (${e.before} → ${e.after})`;
       return `Dijo [${CHANNEL[e.channel] || e.channel}${e.to ? ' a ' + e.to : ''}]: ${e.text}`;
-    case 'act_failed': return `No se envió (${e.id}): ${e.error}`;
+    case 'act_failed': return (e.action || '').startsWith('deal_') ? `Trato fallido con ${e.peer}: ${e.error}` : `No se envió (${e.id}): ${e.error}`;
     case 'teleport': return 'Usó Fly Wing';
     case 'disconnected': return 'Desconectado';
     case 'in_game': return 'Entró al juego';

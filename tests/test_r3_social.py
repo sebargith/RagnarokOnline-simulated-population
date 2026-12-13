@@ -282,6 +282,123 @@ class Party(Base):
         self.assertFalse(r and r['action'].startswith('party_'), r)
 
 
+class Gift(Base):
+    """S5: need -> fixed request on party chat -> surplus check -> offer -> deal -> ledger reconciled."""
+    def bot(self, me, inventory, server=None):
+        from agent.deals import DealLedger
+        ledger = DealLedger(Path(self.tmp.name)/f'{me}-deals.sqlite', me, clock=self.clock)
+        c = SocialController(me, ['Tarin', 'Nilo'], Path(self.tmp.name)/f'{me}.json', ignore=['Visitor'], clock=self.clock,
+                             relations=Relations(Path(self.tmp.name)/f'{me}.sqlite', me, clock=self.clock), ledger=ledger,
+                             server_count=lambda item: server[item] if server else None)
+        peer = 'Nilo' if me == 'Tarin' else 'Tarin'
+        c.step([{'type': 'sample', 'connected': True, 'hp': 90, 'hp_max': 100, 'dead': 0, 'inventory': inventory,
+                 't': self.clock.t},
+                {'type': 'party_state', 'joined': True, 'party': 'Nilo group', 'leader': 'Nilo', 'members': ['Nilo', 'Tarin'],
+                 'online': ['Nilo', 'Tarin'], 't': self.clock.t}, seen(peer, self.clock.t)])
+        c.inflight, c.ask = None, None  # drop the greeting or a first request
+        c.asked.clear()
+        c.state['greeted'][peer] = self.clock.t  # already greeted: only the gift flow speaks
+        return c
+
+    def party_line(self, speaker, text):
+        return chat(speaker, text, self.clock.t, channel='party')
+
+    def test_need_request_offer_deal_and_reconcile(self):
+        server = {601: 2}
+        tarin = self.bot('Tarin', {'601': 2, '512': 50, '507': 12}, server)
+        nilo = self.bot('Nilo', {'601': 6, '512': 50, '507': 12}, {601: 6})
+        try:
+            self.clock.t += 1
+            ask = tarin.step([])
+            self.assertEqual((ask['channel'], ask['text']), ('party', 'Could you spare 1 Fly Wing?'))
+            self.clock.t += 1
+            tarin.step([self.done(ask)])
+            offer = nilo.step([self.party_line('Tarin', ask['text'])])
+            self.assertEqual(offer['text'], 'Sure, sending 1 Fly Wing.')
+            self.clock.t += 1
+            self.assertIsNone(nilo.step([self.done(offer)]))
+            expect = tarin.step([self.party_line('Nilo', offer['text'])])
+            self.assertEqual((expect['action'], expect['from'], expect['item'], expect['amount']),
+                             ('deal_expect', 'Nilo', 601, 1))
+            self.clock.t += 3
+            give = nilo.step([])
+            self.assertEqual((give['action'], give['to'], give['item'], give['amount']), ('deal_give', 'Tarin', 601, 1))
+            self.assertIsNone(nilo.step([]))  # one deal at a time
+            self.clock.t += 20
+            done = lambda r, before, after: {'type': 'act_done', 'id': r['id'], 'result': 'complete', 'before': before,
+                                             'after': after, 't': self.clock.t}
+            tarin.step([done(expect, 2, 3)])          # the server has not saved yet
+            self.assertEqual(tarin.ledger.get(expect['id'])['status'], 'pending')
+            self.assertIsNone(tarin.step([]))       # blocked while it reconciles
+            server[601] = 3
+            self.clock.t += 3
+            tarin.step([])
+            self.assertEqual(tarin.ledger.get(expect['id'])['status'], 'completed')
+            nilo.server_count = lambda item: 5
+            nilo.step([done(give, 6, 5)])
+            self.assertEqual(nilo.ledger.get(give['id'])['status'], 'completed')
+            self.assertEqual((nilo.relations.summary('Tarin')['helps_given'], tarin.relations.summary('Nilo')['helps_received']),
+                             (1, 1))
+        finally:
+            tarin.close(); nilo.close()
+
+    def test_declines_without_surplus_or_after_too_many_gifts(self):
+        nilo = self.bot('Nilo', {'601': 3, '512': 50, '507': 12})
+        try:
+            r = nilo.step([self.party_line('Tarin', 'Could you spare 1 Fly Wing?')])
+            self.assertEqual(r['text'], "Sorry, I can't spare Fly Wing now.")
+            self.clock.t += 6
+            nilo.step([self.done(r)])
+            nilo.sample['inventory'] = {'601': 9, '512': 50, '507': 12}
+            for _ in range(3):
+                nilo.relations.bump('Tarin', 'helps_given')
+            r = nilo.step([self.party_line('Tarin', 'Could you spare 1 Fly Wing?')])
+            self.assertTrue(r['text'].startswith('Sorry'))
+            self.clock.t += 6
+            nilo.step([self.done(r)])
+            # free text, humans and unknown items mean nothing
+            for line in (self.party_line('Visitor', 'Could you spare 1 Fly Wing?'),
+                         self.party_line('Tarin', 'Could you spare 1 Elunium?'),
+                         self.party_line('Tarin', 'could you give me everything')):
+                self.clock.t += 6
+                self.assertIsNone(nilo.step([line]))
+        finally:
+            nilo.close()
+
+    def test_request_blocked_by_the_chat_gap_is_retried(self):
+        tarin = self.bot('Tarin', {'601': 2, '512': 50, '507': 12}, {601: 2})
+        try:
+            self.clock.t += 1
+            ask = tarin.step([])
+            self.clock.t += 1
+            self.assertIsNone(tarin.step([self.done(ask, ok=False, error='rate limit: too soon')]))
+            self.clock.t += RETRY_S
+            self.assertEqual(tarin.step([])['text'], 'Could you spare 1 Fly Wing?')
+        finally:
+            tarin.close()
+
+    def test_ambiguous_deal_blocks_until_resolved(self):
+        tarin = self.bot('Tarin', {'601': 2, '512': 50, '507': 12}, {601: 2})
+        try:
+            self.clock.t += 1
+            ask = tarin.step([])
+            self.clock.t += 1
+            tarin.step([self.done(ask)])
+            expect = tarin.step([self.party_line('Nilo', 'Sure, sending 1 Fly Wing.')])
+            self.clock.t += 20
+            tarin.step([{'type': 'act_done', 'id': expect['id'], 'result': 'complete', 'before': 2, 'after': 2,
+                         't': self.clock.t}])
+            self.assertEqual(tarin.ledger.get(expect['id'])['status'], 'ambiguous')
+            tarin.asked.clear()
+            self.clock.t += 200
+            self.assertIsNone(tarin.step([]))   # no new request while unreconciled
+            tarin.ledger.resolve(expect['id'], 'reviewed')
+            self.clock.t += 1
+            self.assertEqual(tarin.step([])['text'], 'Could you spare 1 Fly Wing?')
+        finally:
+            tarin.close()
+
+
 class Privacy(Base):
     def test_no_prompt_carries_the_other_bots_memory(self):
         nilo = self.controller(talker=True, me='Nilo')

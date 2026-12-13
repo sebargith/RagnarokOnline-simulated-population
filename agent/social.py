@@ -14,11 +14,19 @@ and hands at most one request at a time to r1_act.
   '<leader> group' if it has no party and invites that peer (again at most every INVITE_RETRY_S). The other
   bot accepts only an invite whose party is '<peer> group' for a known peer; any other invite is declined.
   Party membership is read only from r1_social's party_state (the server's view); parties persist on the server.
+- Need and gift (S5), only between members of the same party, over party chat with fixed lines that the other
+  controller parses (no model): a bot below its own stock of a consumable (STOCK) asks a party member in view
+  ('Could you spare 1 Fly Wing?', once per item per ASK_COOLDOWN_S). The asked bot gives only surplus over its
+  own stock, stops offering after RECIPROCITY_MAX more gifts given than received, and answers 'Sure, sending
+  1 Fly Wing.' or 'Sorry, I can't spare Fly Wing now.'. Then r1_act runs the exchange (deal_give/deal_expect)
+  and the per-bot ledger (agent/deals.py) reconciles it with the server's saved inventory; an unreconciled
+  deal blocks every new one.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
   public lines only when the peer is close enough to hear (r1_act 'near'), retried for RETRY_WINDOW_S.
 - Humans and the graphical observer are never addressed or answered.
 """
 import json
+import re
 import time
 from pathlib import Path
 
@@ -39,13 +47,32 @@ CREATE_RETRY_S = 120
 INVITE_REPLY_S = 50   # r1_act drops a pending invite after 60 s
 
 
+DEAL_CONFIRM_S = 100  # r1_act ends a deal within 75 s
+STOCK = {601: ('Fly Wing', 3), 512: ('Apple', 10), 507: ('Red Herb', 10)}  # item -> (name, own wanted stock)
+ASK_MAX = 3
+ASK_COOLDOWN_S = 30 * 60
+ASK_WAIT_S = 120
+GIVE_DELAY_S = 3      # after the offer line: the asker arms its side first
+VERIFY_S = 30         # rAthena saves on trade commit; allow the char-server a few seconds
+RECIPROCITY_MAX = 3
+REQUEST = 'Could you spare {n} {name}?'
+OFFER = 'Sure, sending {n} {name}.'
+DECLINE = "Sorry, I can't spare {name} now."
+NAMES = {name: item for item, (name, _) in STOCK.items()}
+REQUEST_RE = re.compile(r'^Could you spare ([1-9]) (.+)\?$')
+OFFER_RE = re.compile(r'^Sure, sending ([1-9]) (.+)\.$')
+DECLINE_RE = re.compile(r"^Sorry, I can't spare (.+) now\.$")
+
+
 def party_name(leader):
     return f'{leader} group'
 
 
 class SocialController:
-    def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None):
+    def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None,
+                 ledger=None, server_count=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
+        self.ledger, self.server_count = ledger, server_count  # deals: own journal and own saved-count reader
         self.peers = {p for p in peers if p != me}
         self.ignore = set(ignore)
         self.path = Path(state_path)
@@ -59,6 +86,13 @@ class SocialController:
         self.party = None      # last party_state: None until the plugin reports one
         self.invite = None     # pending invite {'party', 't'}
         self.party_tried = {}  # 'create' or peer -> time of the last party request
+        self.ask = None        # own open request {'peer', 'item', 'amount', 't'}
+        self.asked = {}        # item -> time of the last request
+        self.request = None    # a peer's request to answer {'peer', 'item', 'amount', 't'}
+        self.offer = None      # a peer's offer to receive {'peer', 'item', 'amount', 't'}
+        self.give = None       # own gift to start {'peer', 'item', 'amount', 'at'}
+        self.verify = None     # a completed deal waiting for the server's saved count {'id', 'item', 'until', 'next'}
+        self.deal_log = []     # reconciled outcomes, for reports
 
     # -- persistence of what must survive a restart (cooldowns, hourly count)
     def _load(self):
@@ -161,6 +195,119 @@ class SocialController:
                 return self._party_act('party_invite', peer, now, to=peer)
         return None
 
+    # -- need and gift
+    def have(self, item):
+        return int(((self.sample or {}).get('inventory') or {}).get(str(item), 0))
+
+    def _deal_act(self, action, peer, item, amount, now):
+        key = f'{action}-{peer.lower()}-{int(now * 1000) % 10**9}'
+        role = 'give' if action == 'deal_give' else 'receive'
+        if self.ledger:
+            try:
+                self.ledger.begin(key, peer, role, item, amount)
+            except RuntimeError:
+                return None  # an unreconciled deal: no new one
+        request = {'id': key, 'action': action, ('to' if role == 'give' else 'from'): peer, 'item': item,
+                   'amount': amount}
+        self.inflight = {'id': key, 'sent': now, 'peer': peer, 'kind': action, 'text': '', 'item': item}
+        return request
+
+    def _deal_result(self, f, e, now):
+        role = 'give' if f['kind'] == 'deal_give' else 'receive'
+        ok = e['type'] == 'act_done' and e.get('result') == 'complete'
+        status = None
+        if self.ledger:
+            status = (self.ledger.completed(f['id'], e.get('before'), e.get('after')) if ok
+                      else self.ledger.failed(f['id'], e.get('before'), e.get('after'), e.get('error', '')))
+        if ok and status == 'pending':
+            self.verify = {'id': f['id'], 'item': f['item'], 'peer': f['peer'], 'role': role,
+                           'until': now + VERIFY_S, 'next': now}
+        elif ok and not self.ledger:
+            self._deal_done(f['peer'], role, 'completed')
+        else:
+            self._deal_done(f['peer'], role, status or 'failed', e.get('error'))
+
+    def _deal_done(self, peer, role, status, error=None):
+        self.deal_log.append({'peer': peer, 'role': role, 'status': status, 'error': error})
+        if status == 'completed':
+            self._bump(peer, 'helps_given' if role == 'give' else 'helps_received')
+            self._bump(peer, 'deals_ok')
+        elif status != 'not_applied':
+            self._bump(peer, 'deals_failed')
+
+    def _verify_step(self, now):
+        v = self.verify
+        if not v or now < v['next']:
+            return
+        v['next'] = now + 3
+        try:
+            status = self.ledger.check_server(v['id'], self.server_count(v['item']))
+        except Exception:  # the database may be briefly unavailable: retry until the deadline
+            status = 'pending'
+        if status == 'pending' and now < v['until']:
+            return
+        if status == 'pending':
+            self.ledger.give_up(v['id'], 'server count never matched the client')
+            status = 'ambiguous'
+        self.verify = None
+        self._deal_done(v['peer'], v['role'], status)
+
+    def _surplus(self, item):
+        return self.have(item) - STOCK[item][1] if item in STOCK and self.sample else 0
+
+    def _reciprocity_ok(self, peer):
+        r = self.relations.summary(peer) if self.relations else {}
+        return (r.get('helps_given') or 0) - (r.get('helps_received') or 0) < RECIPROCITY_MAX
+
+    def _trade_step(self, now):
+        """Reconcile, receive an offered gift, start an agreed gift, answer a request, or ask for a need."""
+        if self.verify:
+            self._verify_step(now)
+        if self.verify:
+            return None  # one deal at a time, reconciled before anything else
+        blocked = bool(self.ledger and self.ledger.blocked())
+        if self.offer:
+            o, self.offer = self.offer, None
+            a = self.ask
+            if a and a['peer'] == o['peer'] and a['item'] == o['item'] and o['amount'] == a['amount'] \
+                    and now - o['t'] <= 30 and not blocked:
+                self.ask = None
+                return self._deal_act('deal_expect', o['peer'], o['item'], o['amount'], now)
+        if self.give and now >= self.give['at']:
+            g, self.give = self.give, None
+            if not blocked and self._surplus(g['item']) >= g['amount'] and g['peer'] in self.present:
+                return self._deal_act('deal_give', g['peer'], g['item'], g['amount'], now)
+        if self.request:
+            r, self.request = self.request, None
+            if now - r['t'] > 30 or not self.in_party(r['peer']):
+                return None
+            name = STOCK[r['item']][0] if r['item'] in STOCK else None
+            yes = (name and not blocked and self._fit() and self._surplus(r['item']) >= r['amount']
+                   and r['amount'] <= ASK_MAX and self._reciprocity_ok(r['peer']))
+            text = OFFER.format(n=r['amount'], name=name) if yes else DECLINE.format(name=name or 'that')
+            return self._party_say('offer' if yes else 'decline', r['peer'], text, now, r)
+        if self.ask and now - self.ask['t'] > ASK_WAIT_S:
+            self.ask = None
+        if self.ask or blocked or not self.sample or not self._fit():
+            return None
+        for peer in sorted(self.peers):
+            if peer in self.ignore or peer not in self.present or not self.in_party(peer):
+                continue
+            for item, (name, want) in sorted(STOCK.items()):
+                have = self.have(item)
+                if have < want and now - self.asked.get(item, -ASK_COOLDOWN_S) >= ASK_COOLDOWN_S:
+                    amount = min(want - have, ASK_MAX)
+                    self.asked[item] = now
+                    self.ask = {'peer': peer, 'item': item, 'amount': amount, 't': now}
+                    return self._party_say('ask', peer, REQUEST.format(n=amount, name=name), now, self.ask)
+        return None
+
+    def _party_say(self, kind, peer, text, now, about=None):
+        request = {'id': f'{kind}-{peer.lower()}-{int(now * 1000) % 10**9}', 'action': 'say', 'channel': 'party',
+                   'text': text}
+        self.inflight = {'id': request['id'], 'sent': now, 'peer': peer, 'kind': kind, 'text': text, 'about': about}
+        return request
+
     def _say(self, kind, peer, text, now):
         request = {'id': f'{kind}-{peer.lower()}-{int(now * 1000) % 10**9}', 'action': 'say', 'channel': 'public',
                    'near': peer, 'text': text}
@@ -191,6 +338,8 @@ class SocialController:
                 self.party = e
             elif kind == 'party_invite':
                 self.invite = {'party': e.get('party', ''), 't': e['t']}
+            elif kind == 'chat' and e.get('channel') == 'party':
+                self._party_line(e)
             elif kind == 'chat':
                 peer = e.get('speaker')
                 if peer in self.peers and peer not in self.ignore and e.get('channel') in CHANNELS:
@@ -202,7 +351,22 @@ class SocialController:
                         c['due'] = e['t']
             elif self.inflight and kind in ('act_done', 'act_failed') and e.get('id') == self.inflight['id']:
                 f, self.inflight = self.inflight, None
-                if f['kind'].startswith('party_'):
+                if f['kind'] in ('deal_give', 'deal_expect'):
+                    self._deal_result(f, e, now)
+                elif f['kind'] in ('ask', 'offer', 'decline'):
+                    if kind == 'act_done':
+                        self.state['sent'].append(e['t'])
+                        self._save()
+                        self._bump(f['peer'], 'messages_out')
+                        if f['kind'] == 'offer':
+                            a = f['about']
+                            self.give = {'peer': a['peer'], 'item': a['item'], 'amount': a['amount'],
+                                         'at': e['t'] + GIVE_DELAY_S}
+                    elif f['kind'] == 'ask':
+                        # not sent (e.g. r1_act's gap after a chat line): ask again in a few seconds
+                        self.ask = None
+                        self.asked[f['about']['item']] = now - ASK_COOLDOWN_S + RETRY_S
+                elif f['kind'].startswith('party_'):
                     error = str(e.get('error', ''))
                     if kind == 'act_failed' and (error.startswith('peer ') or error == 'rate limit: too soon'):
                         # retry soon: the peer may come near, r1_act's gap passes in seconds
@@ -222,11 +386,12 @@ class SocialController:
         for peer, c in list(self.conv.items()):
             if c['closed'] is None and now - c['last'] > IDLE_S:
                 self._close(peer)
-        if self.inflight and now - self.inflight['sent'] > CONFIRM_S:
+        limit = DEAL_CONFIRM_S if self.inflight and self.inflight['kind'] in ('deal_give', 'deal_expect') else CONFIRM_S
+        if self.inflight and now - self.inflight['sent'] > limit:
             self.inflight = None  # r1_act never answered (not in game): give up this attempt
         if self.inflight:
             return None
-        party = self._party_step(now)
+        party = self._party_step(now) or self._trade_step(now)
         if party:
             return party
         self.state['sent'] = [t for t in self.state['sent'] if now - t < 3600]
@@ -276,9 +441,29 @@ class SocialController:
             return self._say('greet', name, GREETING.format(name=name), now)
         return None
 
+    def _party_line(self, e):
+        """Party chat from a peer: only the fixed request/offer/decline lines mean anything."""
+        peer, text = e.get('speaker'), (e.get('text') or '').strip()
+        if peer not in self.peers or peer in self.ignore:
+            return
+        self._bump(peer, 'messages_in')
+        m = REQUEST_RE.match(text)
+        if m and m.group(2) in NAMES:
+            self.request = {'peer': peer, 'item': NAMES[m.group(2)], 'amount': int(m.group(1)), 't': e['t']}
+            return
+        m = OFFER_RE.match(text)
+        if m and m.group(2) in NAMES:
+            self.offer = {'peer': peer, 'item': NAMES[m.group(2)], 'amount': int(m.group(1)), 't': e['t']}
+            return
+        m = DECLINE_RE.match(text)
+        if m and self.ask and self.ask['peer'] == peer and m.group(1) == STOCK[self.ask['item']][0]:
+            self.ask = None
+
     def close(self):
         if self.relations:
             self.relations.close()
+        if self.ledger:
+            self.ledger.close()
 
 
 def write_request(observer_dir, request):

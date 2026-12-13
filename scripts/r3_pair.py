@@ -69,7 +69,40 @@ def party(by_bot):
                 'formed_now': formed}
 
 
-GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party}
+def deal(by_bot, ledger_status=None):
+    """S5: one gift completed on both sides (r1_act) and reconciled by each bot's own ledger with the
+    server's saved inventory. ledger_status(bot, id) -> status (the runner reads both ledgers as a verifier)."""
+    done = {b: [e for e in ev if e['type'] == 'act_done' and e.get('result') == 'complete'
+                and e.get('action') in ('deal_give', 'deal_receive')] for b, ev in by_bot.items()}
+    failed = {b: [e.get('error') for e in ev if e['type'] == 'act_failed' and str(e.get('action', '')).startswith('deal_')]
+              for b, ev in by_bot.items()}
+    asks = [f"{b}: {e.get('text')}" for b, ev in by_bot.items() for e in ev
+            if e['type'] == 'act_done' and e.get('channel') == 'party']
+    status = {b: [ledger_status(b, e['id']) if ledger_status else None for e in d] for b, d in done.items()}
+    roles = {e['action'] for d in done.values() for e in d}
+    ok = roles == {'deal_give', 'deal_receive'} and all(st and all(x == 'completed' for x in st) for st in status.values())
+    return ok, {'deals': {b: [{k: e.get(k) for k in ('action', 'peer', 'item', 'amount', 'before', 'after', 'seconds')}
+                              for e in d] for b, d in done.items()},
+                'ledger': status, 'failed': failed, 'party_lines': asks}
+
+
+def ledger_reader(runtime):
+    import sqlite3
+
+    def status(bot, key):
+        path = runtime/run_r1.CHARACTERS[bot]['dir']/'deals.sqlite'
+        if not path.exists():
+            return None
+        db = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+        try:
+            row = db.execute('SELECT status FROM deal WHERE id=?', (key,)).fetchone()
+        finally:
+            db.close()
+        return row and row[0]
+    return status
+
+
+GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party, 'deal': deal}
 
 
 def hold_stats(by_bot, seconds):
@@ -105,14 +138,15 @@ def run(cmd, timeout=180):
 
 def timeline(by_bot):
     kinds = ('seen', 'chat', 'act_done', 'act_failed', 'party_invite', 'party_change', 'party_state', 'deal_offer',
-             'deal_result')
+             'deal_result')  # act_done/act_failed of deals carry item, amount and the client counts
     rows = []
     for bot, events in by_bot.items():
         for e in events:
             if e['type'] in kinds and not (e['type'] == 'act_failed' and str(e.get('error', '')).startswith('peer ')):
                 rows.append({'t': round(e['t'], 1), 'bot': bot, 'type': e['type'],
                              **{k: e[k] for k in ('event', 'name', 'channel', 'speaker', 'text', 'error', 'action', 'party',
-                                                  'members', 'to') if e.get(k)}})
+                                                  'members', 'to', 'peer', 'item', 'amount', 'before', 'after',
+                                                  'result') if e.get(k) is not None and e.get(k) != ''}})
     return sorted(rows, key=lambda r: r['t'])
 
 
@@ -133,7 +167,7 @@ def main():
     base = [PY, str(ROOT/'scripts/run_r1.py')]
     started = time.time()
     report = {'goal': args.goal, 'meet': args.meet, 'started': started, 'steps': []}
-    if args.goal in ('conversation', 'party'):  # the invited bot must have talked first: replies need the model
+    if args.goal in ('conversation', 'party', 'deal'):  # a party needs a peer that talked: replies need the model
         report['chat_model_load_s'] = warm_chat_model()
     meet = run_r1.set_meet(runtime, args.meet, args.max_seconds + 600)
     report['meet_box'] = meet
@@ -142,6 +176,8 @@ def main():
         for bot in BOTS:
             if args.reset_social:
                 (runtime/run_r1.CHARACTERS[bot]['dir']/'social.json').unlink(missing_ok=True)
+            # a request left by an interrupted run (e.g. its party_leave) must not run at the next login
+            (runtime/run_r1.CHARACTERS[bot]['dir']/'observer/act.request').unlink(missing_ok=True)
             for step in (['prepare', '--no-inference'], ['start', '--ram-min-gib', str(args.ram_min_gib)]):
                 code, tail = run(base + [step[0], '--runtime', str(runtime), '--character', bot] + step[1:])
                 report['steps'].append({'bot': bot, 'step': step[0], 'code': code, 'tail': tail})
@@ -156,7 +192,7 @@ def main():
         while time.time() - started < args.max_seconds + 60:
             time.sleep(POLL_S)
             by_bot = {b: events_since(runtime, b, started) for b in BOTS}
-            met, detail = GOALS[args.goal](by_bot)
+            met, detail = (deal(by_bot, ledger_reader(runtime)) if args.goal == 'deal' else GOALS[args.goal](by_bot))
             if met or any(w.poll() is not None for w, _ in watchers.values()):
                 break
         report.update(goal_met=met, goal_detail=detail, seconds_to_goal=round(time.time() - started) if met else None)

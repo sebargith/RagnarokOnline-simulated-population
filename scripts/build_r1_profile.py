@@ -24,11 +24,11 @@ OPENKORE = ROOT.parent/'vendor/openkore'
 SUPPLY_MAPS = {'prontera', 'prt_in'}
 JOB_SKILL_PREFIX = {'Novice': 'NV_', 'Swordman': 'SM_'}
 TRANSPORT_WEIGHTS = {'NPC', 'COMMAND', 'AIRSHIP'}
-# Unconditional profile settings (not decisions): the observer only reads, so
-# OpenKore must not trade, gather others' loot or sit idle like a bot, nor
+# Unconditional profile settings (not decisions): OpenKore must not trade on its own, gather others' loot or sit idle like a bot, nor
 # record portals into the pinned tables (portalRecord rewrites portals.txt). partyAuto 0 leaves an
-# invite pending (1 would refuse it after 3 s) so the social controller answers it through r1_act.
-BASE = {'dealAuto': '1', 'partyAuto': '0', 'itemsGatherAuto': '0', 'sitAuto_idle': '0', 'storageAuto': '0',
+# invite pending (1 would refuse it after 3 s) so the social controller answers it through r1_act;
+# dealAuto 0 likewise: r1_act accepts only an expected gift and refuses any other deal after 10 s.
+BASE = {'dealAuto': '0', 'partyAuto': '0', 'itemsGatherAuto': '0', 'sitAuto_idle': '0', 'storageAuto': '0',
         'teleportAuto_dropTargetEngaged': '0', 'attackChangeTarget': '1', 'portalRecord': '0'}
 # Tables OpenKore writes back to while playing; the profile keeps its own copy.
 WRITTEN_TABLES = ('portals.txt', 'npc_shops.txt')
