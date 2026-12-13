@@ -40,6 +40,8 @@ Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado po
   y desde el lote B la ruta de equipo (`equip_requested`). La recarga sí se vio en vivo (2026-12-12, `reloaded ok`).
 - Vista «en el juego» probada en vivo con Nilo (4 min, `time_budget`, 0 muertes, cliente ~10 % de un núcleo y 100 MiB).
   Un primer intento tumbó el cliente por un fallo del propio `r1_live` (corregido, con test de regresión).
+- Tras el lote D (2026-12-12): Nilo 85 s en `prt_fild09`, 3 kills, 0 muertes, `time_budget`. Antes, el map-server
+  estuvo desconectado del char-server (login sin entrada al mapa); se reconectó solo, sin reinicio forzado.
 - Cuota de Groq: ~1 k tokens por decisión de campo; con 5 agentes se pasa del límite diario (auditoría, sección 6).
 - Tests de tiempo intermitentes en P3/P5 (reloj de 15,6 ms en Windows); el código R1 no depende de ellos.
 - Límites compartidos: GPU ≤ 14 336 MiB (ComfyUI usa la misma), RAM libre ≥ 0,5 GiB por decisión del usuario.
