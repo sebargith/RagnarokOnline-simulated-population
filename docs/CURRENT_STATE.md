@@ -39,7 +39,7 @@ Tarin y Nilo cambiaron de clase con `first_job` (`completed/job_changed`, confir
 - **E1–E3:** compra y equipo desde tiendas NPC; A/B Knife → Blade: +22 % kills y +35 % EXP por hora de caza. [Evidencia](evidence/E1-E3-gear.md).
 - **Auditoría 2026-12:** lotes A (corrección), B (puente Perl) y C (rendimiento) aplicados. [Informe](research/AUDIT-2026-12.md).
 - **Prueba en vivo tras A+B (Nilo, 6 min):** viaje a `moc_fild01`, 5 kills, 0 muertes, 0 eventos inesperados; cliente 100 MiB, 7 % de un núcleo.
-- **Suite:** 359 OK en ~20 s (`python -m unittest discover -s tests`); `RA_SLOW=1` añade la regeneración de zonas a pie.
+- **Suite:** 293 OK (1 omitido) en ~25 s el 2026-12-14 (`python -m unittest discover -s tests`); `RA_SLOW=1` añade la regeneración de zonas a pie.
 
 ## Riesgos abiertos
 

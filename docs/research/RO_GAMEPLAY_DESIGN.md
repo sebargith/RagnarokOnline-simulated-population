@@ -128,9 +128,10 @@ Hoy un Swordman con Bash 10 solo da golpes normales.
 ### P3 — Más clases: Acolyte, Archer y Mage como primera clase
 
 Es lo que más abre la comunidad: roles, apoyo y grupos distintos.
-- **Diseño:** generalizar `first_job` (hoy solo Swordman) a las misiones de `npc/pre-re/jobs/1-1`. El patrón
-  es el mismo: secuencia de NPC validada en el servidor, ejecutada con `m1_bridge` solo para pasos
-  irreversibles. La de Mage o Acolyte es de diálogo; la de Archer, de puntuación por objetos (Trunk).
+- **Diseño:** el NPC propio ya aprobado `config/npc/first-job-changer.txt` (Prontera 153,193) ofrece las seis
+  clases a un Novice con nivel de oficio 10 y sin puntos de habilidad libres; no hace falta implementar las
+  misiones originales. Lo que falta está en el supervisor (`first_job` elige hoy Swordman), las builds, el
+  equipo y el perfil de cada clase. (Corregido el 2026-12-14 tras la revisión externa.)
 - **Builds y gear:** cada clase necesita su build en `p5-builds.json` y su tabla de equipo.
 - **Orden recomendado:**
   1. Acolyte, porque habilita P4 y es el rol que más cambia el grupo;

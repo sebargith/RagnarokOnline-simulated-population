@@ -2,7 +2,8 @@
 Actualizado: 2026-12-13 por Claude (R3 cerrado; E5 mínimo, chat de grupo, R4 planes compartidos y R5 trío hechos).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
-Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con economía E5.
+Comunidad creíble pre-Renewal. R3–R5 hechos (3 bots); siguiente: escala y jugabilidad (docs/research/SCALE_PLAN.md,
+docs/research/RO_GAMEPLAY_DESIGN.md).
 ## Estado comprobado
 - Detalle en docs/CURRENT_STATE.md (solo hechos verificados); historia en docs/archive/.
 - Camino vigente R1/R2: OpenKore `--ai=auto`, política declarativa, supervisor run_r1.py por personaje
