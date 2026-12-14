@@ -105,6 +105,39 @@ class R1Profile(unittest.TestCase):
         self.assertIn('\nprt_fild04 10000\n', files['routeweights.txt'])
 
 
+class CombatSkills(unittest.TestCase):
+    """R2: attackSkillSlot only for a learned skill, gated by SP; rests last until SP refills."""
+    def policy(self, skills):
+        policy = copy.deepcopy(POLICY)
+        if skills is not None:
+            policy['character']['skills'] = skills
+        return policy
+
+    def test_unlearned_skill_makes_no_slot(self):
+        for skills in (None, {}, {'SM_BASH': 0}):
+            result = r1.translate(self.policy(skills), TABLES)
+            self.assertFalse([b for b in result['blocks'] if b[0] == 'attackSkillSlot'])
+            self.assertEqual(result['mapping']['skill_bash'], ['SM_BASH not learned'])
+            self.assertEqual(result['gaps'], [])
+
+    def test_learned_skill_is_used_above_the_sp_share(self):
+        result = r1.translate(self.policy({'SM_SWORD': 10, 'SM_BASH': 2}), TABLES)
+        slots = [b for b in result['blocks'] if b[0] == 'attackSkillSlot']
+        self.assertEqual(slots, [('attackSkillSlot', 'SM_BASH', {'sp': '> 30%', 'dist': '1', 'maxDist': '1',
+                                                                  'maxAttempts': '3'})])
+        self.assertNotIn('lvl', slots[0][2])  # OpenKore uses the learned level
+        for key in slots[0][2]:
+            self.assertTrue(block_known('attackSkillSlot', key), key)
+        text = r1.render(result, TEMPLATE + 'attackSkillSlot {\n\tlvl\n}\n')['config.txt']
+        self.assertEqual(text.count('attackSkillSlot'), 1)  # the empty template block is dropped
+        self.assertIn('attackSkillSlot SM_BASH {\n\tsp > 30%\n', text)
+        self.assertEqual(r1.skill_handles(self.policy({'SM_BASH': 2})), ['SM_BASH'])
+
+    def test_rest_lasts_until_sp_refills(self):
+        c = r1.translate(self.policy(None), TABLES)['config']
+        self.assertEqual((c['sitAuto_sp_lower'], c['sitAuto_sp_upper']), ('0', '50'))
+
+
 class Danger(unittest.TestCase):
     def test_death_map_is_avoided_for_a_few_levels(self):
         danger = r1.record_death({}, 'prt_fild05', 14, 1.0)

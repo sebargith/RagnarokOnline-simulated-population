@@ -120,6 +120,27 @@
       }
     },
     {
+      "id": "skill_bash",
+      "on": "attack",
+      "requires": {
+        "sp_above_pct": 30
+      },
+      "do": {
+        "use_skill": "SM_BASH",
+        "max_attempts": 3
+      },
+      "note": "R2: only once learned (observed skills); scripts/build_r1_profile.py skips it otherwise"
+    },
+    {
+      "id": "rest_sp",
+      "on": "sp_below",
+      "value": 0,
+      "do": {
+        "sit_until_sp": 50
+      },
+      "note": "R2: no rest for SP alone (value 0); a rest for HP lasts until SP is also at 50%"
+    },
+    {
       "id": "heal",
       "on": "hp_below",
       "value": 35,

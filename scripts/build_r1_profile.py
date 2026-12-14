@@ -200,6 +200,20 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
             for kind in do.get('avoid_transport', []):
                 weights[kind] = 10000
             mapping[rid].extend(do.get('avoid_transport', []))
+        elif 'use_skill' in do:
+            # R2 combat skills: OpenKore's attackSkillSlot, only for a skill the character has
+            # learned (lvl left empty: OpenKore uses the learned level) and only above the SP
+            # share, so the server never refuses it for lack of SP.
+            handle = do['use_skill']
+            if handle not in skill_handles(policy):
+                mapping.setdefault(rid, []).append(f'{handle} not learned')
+                continue
+            blocks.append(('attackSkillSlot', handle, {'sp': f'> {req["sp_above_pct"]}%', 'dist': '1', 'maxDist': '1',
+                                                       'maxAttempts': str(do.get('max_attempts', 3))}))
+            mapping.setdefault(rid, []).append(f'attackSkillSlot {handle}')
+        elif 'sit_until_sp' in do:
+            # Rest also by SP: a rest (for HP, or for SP below the lower share) lasts until both are refilled.
+            emit(rule, sitAuto_sp_lower=str(rule.get('value', 0)), sitAuto_sp_upper=str(do['sit_until_sp']))
         elif 'sit_until_hp' in do:
             emit(rule, sitAuto_hp_lower=str(rule['value']), sitAuto_hp_upper=str(do['sit_until_hp']))
         elif 'use_item' in do:
@@ -357,10 +371,16 @@ def field_options(policy, tables, danger=None, current=None, history=None):
     return best
 
 
+def skill_handles(policy):
+    """Skills of the policy's use_skill rules the character has learned (observed facts), in rule order."""
+    learned = policy['character'].get('skills') or {}
+    return [r['do']['use_skill'] for r in policy['rules'] if 'use_skill' in r['do'] and learned.get(r['do']['use_skill'], 0) > 0]
+
+
 def render(result, template):
     """Profile files as text. template: the agent config.txt text the live profiles start from."""
     text = template
-    for name in ('useSelf_item', 'buyAuto', 'equipAuto'):  # drop the empty template blocks
+    for name in ('useSelf_item', 'buyAuto', 'equipAuto', 'attackSkillSlot'):  # drop the empty template blocks
         text = re.sub(rf'(?m)^{name} {{\n(?:.*\n)*?}}\n', '', text, count=1)
     for key, value in result['config'].items():
         line = f'{key} {value}'

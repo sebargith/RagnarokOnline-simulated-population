@@ -83,6 +83,24 @@ class ObserverContract(unittest.TestCase):
             self.assertIn(name + '\\.txt$', text)
 
 
+class CombatSkills(unittest.TestCase):
+    def test_uses_damage_refusals_and_no_sp_loops(self):
+        events = [sample(0),
+                  {'t': 1, 'type': 'skill', 'skill_id': 5, 'damage': 40, 'self': 0},
+                  {'t': 2, 'type': 'skill', 'skill_id': 5, 'damage': 0, 'self': 0},
+                  {'t': 3, 'type': 'skill', 'skill_id': 8, 'damage': 0, 'self': 1},  # on itself: not an attack
+                  {'t': 4, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},
+                  {'t': 30, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},
+                  {'t': 50, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},  # spread out: no loop
+                  {'t': 60, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},
+                  {'t': 62, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},
+                  {'t': 63, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},  # 3 within 15 s: a loop
+                  {'t': 64, 'type': 'skill_fail', 'skill_id': 5, 'cause': 10},
+                  sample(70)]
+        self.assertEqual(run_r1.summarize(events, LOCK, 0)['skills'],
+                         {'uses': {'5': 2}, 'damage': {'5': 40}, 'fails': {'1': 6, '10': 1}, 'no_sp_loops': 1})
+
+
 class Refit(unittest.TestCase):
     def test_facts_from_observed_sample(self):
         s = dict(sample(9, base=9), job_id=0, equipped=[1201, 2301])
@@ -91,6 +109,8 @@ class Refit(unittest.TestCase):
                          ({'base': 9, 'job': 3}, 'Novice', [1201, 2301], 63))
         self.assertEqual(run_r1.facts_of(dict(s, job_id=1))['job'], 'Swordman')
         self.assertIsNone(run_r1.facts_of(dict(s, job_id=2)))  # Mage: no build here
+        self.assertNotIn('skills', f)  # an older observer: unknown, not "none learned"
+        self.assertEqual(run_r1.facts_of(dict(s, skills={'SM_BASH': 2}))['skills'], {'SM_BASH': 2})
 
     def test_job10_stop_matches_the_job_changer_rule(self):
         ready = dict(sample(0, job=10), job_id=0, points_skill=0)

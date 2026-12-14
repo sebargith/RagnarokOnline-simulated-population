@@ -231,6 +231,8 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
     p, template = paths(runtime), runtime.resolve()/'openkore/agent'
     password = json.loads((runtime.resolve()/CHARACTERS[WHO]['secrets']).read_text())['password']
     policy = applied_policy(runtime, policy_path)
+    if SKILLS_OFF:  # R2 A/B control arm: the same profile without combat skills
+        policy['rules'] = [r for r in policy['rules'] if 'use_skill' not in r['do']]
     if policy['identity'] != NAME:
         raise ValueError(f'policy is for {policy["identity"]}, not {NAME}')
     if character:
@@ -432,7 +434,8 @@ def facts_of(sample):
     return {'source': f'observer sample t={sample["t"]}', 'job': job,
             'level': {'base': sample['level']['base'], 'job': sample['level']['job']},
             'stats': sample['stats'], 'hp_max': sample['hp_max'], 'equipped': sample['equipped'],
-            'zeny': sample.get('zeny', 0), 'inventory': sample.get('inventory', {})}
+            'zeny': sample.get('zeny', 0), 'inventory': sample.get('inventory', {}),
+            **({'skills': sample['skills']} if 'skills' in sample else {})}
 
 
 def resources(pid=None, gpu=True):
@@ -824,7 +827,33 @@ def summarize(events, lock_map, started=None):
             'fly_wings': {'start': first.get('inventory', {}).get(FLY_WING, 0), 'end': last.get('inventory', {}).get(FLY_WING, 0)},
             'npc_dialogs': [{'name': e['name'], 'map': e['map'], 'supply': bool(SUPPLY_AI & set(e.get('ai', [])))}
                             for e in events if e['type'] == 'npc_talk'],
-            'refits': refits, 'unexpected': unexpected, 'disconnects': sum(1 for e in events if e['type'] == 'disconnected')}
+            'refits': refits, 'unexpected': unexpected, 'disconnects': sum(1 for e in events if e['type'] == 'disconnected'),
+            'skills': skill_summary(events)}
+
+
+SKILLS_OFF = False  # --no-skills: R2 A/B control arm
+NO_SP = 1  # rAthena skill failure cause: not enough SP
+SP_LOOP_RUN, SP_LOOP_WINDOW_S = 3, 15
+
+
+def skill_summary(events):
+    """R2 combat skills: own uses on targets per skill id, their damage, the server's refusals by
+    cause, and no-SP loops (SP_LOOP_RUN refusals for lack of SP within SP_LOOP_WINDOW_S)."""
+    uses, damage, fails, loops, recent = {}, {}, {}, 0, []
+    for e in events:
+        if e['type'] == 'skill' and not e.get('self'):
+            k = str(e.get('skill_id'))
+            uses[k] = uses.get(k, 0) + 1
+            damage[k] = damage.get(k, 0) + e.get('damage', 0)
+        elif e['type'] == 'skill_fail':
+            k = str(e.get('cause'))
+            fails[k] = fails.get(k, 0) + 1
+            if e.get('cause') == NO_SP:
+                recent = [t for t in recent if e['t'] - t <= SP_LOOP_WINDOW_S] + [e['t']]
+                if len(recent) == SP_LOOP_RUN:
+                    loops += 1
+                    recent = []
+    return {'uses': uses, 'damage': damage, 'fails': fails, 'no_sp_loops': loops}
 
 
 def lock_map(policy):
@@ -866,6 +895,9 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     gear_tables = {k: v for k, v in build_r1_profile.load_tables().items()
                    if k in ('equipment', 'builds', 'size_fix', 'monsters', 'fields')}
     gear_loaded, gear_refit_t = last_gear_buy(p['gear']), 0
+    # R2: the combat skills the loaded profile uses; a newly learned one (or the first sample
+    # that reports learned skills) regenerates the profile on the same field.
+    skills_loaded = build_r1_profile.skill_handles(effective_policy(runtime, policy_path))
     tail, gpu_last, gpu_t = EventTail(p['events'], started, EVENTS_WINDOW_S), None, -GPU_EVERY_S
     gpu_busy_s, gpu_busy_since = 0.0, None  # time over GPU_MAX: the chat model is off meanwhile
     social, social_seen, social_log = social_controller(runtime), 0, []
@@ -981,6 +1013,19 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                             gear_loaded = want
                             request_reload(f'gear-{base}', 'gear', result, buy=want,
                                            profile_buy=((result.get('gear') or {}).get('buy') or {}).get('id'))
+                if not SKILLS_OFF and facts and 'skills' in facts and not pending and not choice.pending and not approach:
+                    policy = applied_policy(runtime, policy_path)
+                    policy['character'] = facts
+                    learned = build_r1_profile.skill_handles(policy)
+                    if learned != skills_loaded:
+                        skills_loaded = learned  # also on error: the same facts never retry
+                        try:
+                            result = prepare(runtime, policy_path, facts)
+                        except ValueError as e:
+                            refit_log.append({'t': time.time(), 'trigger': 'skills', 'error': str(e)})
+                            result = None
+                        if result:
+                            request_reload(f'skills-{base}-{len(learned)}', 'skills', result, skills=learned)
                 if social and facts and not pending and not choice.pending and not approach:
                     plan = social.take_plan()
                     if plan:
@@ -1165,8 +1210,11 @@ def main():
     parser.add_argument('--field-llm', action='store_true',
                         help='ask the cloud planner for field decisions (off by default: scale plan, local choice)')
     parser.add_argument('--out', type=Path, help='campaign: summaries directory')
+    parser.add_argument('--no-skills', action='store_true', help='R2 A/B control arm: profiles without combat skills')
     args = parser.parse_args()
     use(args.character)
+    global SKILLS_OFF
+    SKILLS_OFF = args.no_skills
     service = None if args.no_inference or not args.field_llm \
         or args.command not in ('prepare', 'watch', 'campaign', 'class-refit') \
         else planner_service()

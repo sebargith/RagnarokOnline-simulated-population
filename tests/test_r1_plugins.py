@@ -104,7 +104,7 @@ class Contract(unittest.TestCase):
         keys = set(re.findall(r'(\w+) =>', body))
         # summarize, facts_of, ready_for_first_job, field_history and the approach check.
         needed = {'connected', 'map', 'x', 'y', 'hp_max', 'dead', 'sitting', 'zeny', 'points_skill', 'job_id',
-                  'equipped', 'stats', 'level', 'ai', 'inventory'}
+                  'equipped', 'stats', 'level', 'ai', 'inventory', 'sp', 'sp_max', 'skills'}
         self.assertLessEqual(needed, keys)
 
     def test_samples_and_reloads_do_not_need_auto_ai(self):

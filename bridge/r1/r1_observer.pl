@@ -8,7 +8,7 @@ package R1Observer;
 use strict;
 use warnings;
 use Time::HiRes qw(time);
-use Globals qw($char $field $net @ai_seq);
+use Globals qw($char $field $net @ai_seq $accountID);
 use Plugins;
 use Network;
 use AI ();
@@ -46,12 +46,27 @@ $hooks = Plugins::addHooks(
     ['teleport_sent', sub { event(teleport => sample()) }],
     ['disconnected', sub { event(disconnected => {}) }],
     ['in_game', sub { event(in_game => {}) }],
+    # Own skill uses (R2 combat skills): the server's skill packet for this character,
+    # and the server's refusals (cause 1 = not enough SP).
+    ['packet_skilluse', sub { my $h = $_[1];
+        return unless defined $h->{sourceID} && $accountID && $h->{sourceID} eq $accountID;
+        event(skill => {skill_id => 0 + ($h->{skillID} // 0), damage => 0 + ($h->{damage} // 0),
+            self => (defined $h->{targetID} && $h->{targetID} eq $accountID) ? 1 : 0,
+            sp => 0 + ($char->{sp} // 0)}) }],
+    ['packet_skillfail', sub { my $h = $_[1];
+        event(skill_fail => {skill_id => 0 + ($h->{skillID} // 0), cause => 0 + ($h->{cause} // 0),
+            sp => $char ? 0 + ($char->{sp} // 0) : 0}) }],
 );
 
 sub in_game { $net && $net->getState == Network::IN_GAME && $char && $field }
 sub map_name { in_game() ? $field->baseName : '' }
 sub zeny { $char ? 0 + ($char->{zeny} // 0) : 0 }
 sub queue_view { my $n = $#ai_seq > 5 ? 5 : $#ai_seq; @ai_seq[0 .. $n] }
+
+sub skills {  # learned skills: handle -> level
+    my $s = $char->{skills} || {};
+    return {map { $_ => 0 + $s->{$_}{lv} } grep { ref $s->{$_} && $s->{$_}{lv} } keys %$s};
+}
 
 sub level {
     return {} unless $char;
@@ -65,7 +80,8 @@ sub sample {
     my %inventory;
     $inventory{$_->{nameID}} += $_->{amount} for @{$char->inventory->getItems};
     return {connected => 1, map => map_name(), x => 0 + $char->{pos_to}{x}, y => 0 + $char->{pos_to}{y},
-     hp => 0 + ($char->{hp} // 0), hp_max => 0 + ($char->{hp_max} // 0), dead => $char->{dead} ? 1 : 0,
+     hp => 0 + ($char->{hp} // 0), hp_max => 0 + ($char->{hp_max} // 0),
+     sp => 0 + ($char->{sp} // 0), sp_max => 0 + ($char->{sp_max} // 0), skills => skills(), dead => $char->{dead} ? 1 : 0,
      sitting => $char->{sitting} ? 1 : 0, zeny => zeny(), weight => 0 + ($char->{weight} // 0),
      weight_max => 0 + ($char->{weight_max} // 0), points_free => 0 + ($char->{points_free} // 0),
      points_skill => 0 + ($char->{points_skill} // 0), job_id => 0 + ($char->{jobID} // 0),
