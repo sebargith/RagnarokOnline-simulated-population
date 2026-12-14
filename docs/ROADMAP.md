@@ -55,6 +55,9 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 
 ## Después
 
+Plan de jugabilidad propuesto (P1 habilidades en combate → P2 Kafra → P3 más clases → P4 roles en grupo → P5
+mazmorras → P6 cartas y refinado → P7 mercado → P8 segunda clase y gremio): [RO_GAMEPLAY_DESIGN](research/RO_GAMEPLAY_DESIGN.md).
+
 - **E4** (opcional): refinado con riesgo controlado.
 - **Mejora R3** ✅ (2026-12-13, [diseño y resultado](R3_PARTY_CHAT.md)): conversación por chat de grupo a
   cualquier distancia, abierta por hechos propios; 2 conversaciones de 6 líneas en 30 min a 111–138 casillas.
