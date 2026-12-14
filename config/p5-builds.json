@@ -18,7 +18,7 @@
     },
     "novice-archer": {
       "target_class": "Archer",
-      "gear": {"weapon_types": ["Dagger", "Bow"], "shield": false},
+      "gear": {"weapon_types": ["Bow"], "shield": false},
       "summary": "Ranged: DEX for damage and hit, AGI for attack speed and flee.",
       "stats": [["dex", 25], ["agi", 15], ["vit", 10], ["dex", 45], ["agi", 30], ["dex", 70], ["agi", 50]],
       "skills": [["NV_BASIC", 9], ["AC_DOUBLE", 5], ["AC_OWL", 10], ["AC_DOUBLE", 10], ["AC_VULTURE", 10], ["AC_CONCENTRATION", 10], ["AC_SHOWER", 10]]
