@@ -7,7 +7,7 @@ relacionados:
 - [SCALE_PLAN](SCALE_PLAN.md): límites de la máquina y decisiones del usuario;
 - [RO_GAMEPLAY_DESIGN](RO_GAMEPLAY_DESIGN.md): jugabilidad de RO y sus prioridades.
 
-**Estado:** plan propuesto al usuario. Falta su OK para empezar el Resultado 1.
+**Estado:** plan aprobado; Resultado 1 hecho el 2026-12-14 (sección 5), con un criterio inconcluso.
 
 ## 1. Hallazgos verificados en el código
 
@@ -137,3 +137,42 @@ Aceptación:
 
 Después: escalón de 10 bots; luego optimizar los supervisores según lo medido; luego 20–30 bots y población por
 horarios.
+
+## 5. Resultado 1: resultado (2026-12-14)
+
+Implementado:
+- señal de observación del panel (`agent/observed.py`);
+- `EventTail` con ventana de 30 min y resumen final releído del disco;
+- RAM por proceso;
+- contadores `social_stats`;
+- **GPU por encima del límite = seguir sin Gemma, sin parar** (decisión tomada al continuar, tras parar un
+  intento a los 306 s por una aplicación ajena que ocupaba ~12 GB);
+- `r3_pair` ya no precarga Gemma.
+
+Prueba en vivo: 3 bots, 30 min de caza tras formar el grupo en 82 s. Informe
+`runtime/shared/r3-party-20261214-013418.json`. Encuentro en `prt_fild06:183:145:5`, porque prt_fild08 está
+marcado como peligroso para Sela.
+
+| Criterio | Resultado |
+|---|---|
+| 0 peticiones de chat al LLM sin público | ✅ 0 redacciones, 7 respuestas fijas |
+| ≥ 1 conversación redactada por Gemma con la señal | ⚠️ **inconcluso**: ninguna conversación coincidió con una observación registrada (al final el panel miraba a Nilo). Se añade `observed_samples` para medirlo |
+| 0 peticiones a Groq para el campo | ✅ 5 decisiones, todas `local` |
+| Ningún cambio de campo antes de `MIN_STAY_S` salvo muerte o peligro | ✅ 0 cambios de campo en 5 subidas de nivel. Pero se registraron como `local` y no `min_stay`: el arranque heredaba la llegada de la sesión anterior. **Corregido**: un arranque cuenta la llegada desde ese momento |
+| 0 desconexiones, 0 intervenciones | ✅ 0 y 0; además, 0 muertes |
+| RAM por proceso registrada | ✅ cliente Perl: 95–100 MB de working set y 86–92 MB privados; supervisor Python: 36–38 MB de working set y 26–30 MB privados |
+
+Además:
+- **Turnos:** 6 conversaciones de grupo cortas, `floor_violations` 0, 1 respuesta por petición.
+- **Mensajes/h:** 8–14 (antes 12–30).
+- **Muertes de monstruo/h:** Tarin 430, Nilo 517, Sela 352, todas por encima de la prueba del trío (396 / 288 /
+  208), con los tres en prt_fild06. La causa no está aislada.
+- **GPU:** máxima 13,9 GB por la aplicación ajena, bajo el límite (`gpu_busy_s` 0). RAM libre mínima 4,8 GiB.
+
+**Capacidad recalculada** con lo medido: ~135 MB de working set por bot (cliente + supervisor), 0 GPU sin
+público, ~6 % de un núcleo. Con 6,5–7 GB reservados, **~50 bots por RAM**, a confirmar en los escalones de 5
+y 10 bots.
+
+**Siguiente:** Resultado 2 (habilidades en combate). La prueba de la señal con Gemma puede repetirse cuando
+el usuario mire una conversación en el panel.
+

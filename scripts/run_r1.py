@@ -339,7 +339,9 @@ class FieldChoice:
                   'degraded': result.get('degraded'), 'facts': q['facts'],
                   'options': [[o['field_id'], o['score']] for o in q['options']], 'history': q['history'],
                   'history_until': q['history_until'],
-                  'since': q['since'] if field == q['previous'] and q.get('since') else time.time()}
+                  # arrival on this field; a session start counts from now (time offline is not time on the field)
+                  'since': q['since'] if field == q['previous'] and q.get('since') and q['why'] != 'start'
+                  else time.time()}
         p = paths(self.runtime)
         m1.write(p['field'], json.dumps(record, indent=1))
         with p['decisions'].open('a', encoding='utf-8') as f:
@@ -909,6 +911,9 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 gpu_busy_s, gpu_busy_since = gpu_busy_s + time.time() - gpu_busy_since, None
             if social:
                 social.gpu_busy = busy
+                watched, stats = getattr(social, 'observed', None), getattr(social, 'stats', None)
+                if watched and isinstance(stats, dict) and watched():  # Result 1: how long the user watched it
+                    stats['observed_samples'] = stats.get('observed_samples', 0) + 1
             events = tail.poll()
             deaths = [e for e in events if e['type'] == 'died' and e['t'] > time.time() - DEATH_WINDOW_S]
             if len(deaths) >= DEATHS_MAX:

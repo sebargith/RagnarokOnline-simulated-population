@@ -182,9 +182,12 @@ class FieldDecision(unittest.TestCase):
         d = run_r1.FieldChoice(self.runtime, service).decide(self.policy, 'start')
         self.assertEqual(d['field_id'], 'prt_fild08')
         arrived = d['since']
+        d = run_r1.FieldChoice(self.runtime, service).decide(self.policy, 'start')   # a new session, same field
+        self.assertGreaterEqual(d['since'], arrived)                                  # counts from the login
+        arrived = d['since']
         d = run_r1.FieldChoice(self.runtime, service).decide(self.policy, 'level_up')
         self.assertEqual((d['field_id'], d['decision'], d['since']), ('prt_fild08', 'min_stay', arrived))
-        self.assertEqual(len(service.calls), 1)                       # no planner request for the stay
+        self.assertEqual(len(service.calls), 2)                       # the two starts; none for the stay
         p = run_r1.paths(self.runtime)
         last = json.loads(p['field'].read_text())
         last['since'] -= run_r1.MIN_STAY_S + 1                         # long enough on the field
