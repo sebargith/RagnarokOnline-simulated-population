@@ -26,11 +26,12 @@ docs/research/RO_GAMEPLAY_DESIGN.md).
   Nilo quedó con field.json = prt_fild08 (decisión `operator` de la prueba S1); el planner lo cambia en su próxima decisión.
 ## Decisiones vigentes
 - Tanda ≥ 4 h aparcada por el usuario; no bloquear R3 con más grind individual.
-- Sin premios, spawns ni GM para los bots; identidades, memorias y observaciones aisladas.
+- Personajes y entornos de prueba (clase, nivel, ítems, zeny, mapa) se crean directo en la BD cuando aceleran el desarrollo.
+- Identidades, memorias y observaciones de cada bot aisladas (arquitectura, no restricción de pruebas).
 - Planner Groq gpt-oss-120b, respaldo Gemma 4 12B local. Sin monitor LLM durante pruebas largas.
 - Código P2/P5/M/P4 borrado (lote D; en Git hasta bba4b7b). m1_bridge sigue, solo para pasos irreversibles.
 - rAthena/MariaDB se arrancan con scripts/m1.py de la RAÍZ (el del checkout no resuelve vendor).
-- R3 aprobado: chat en inglés; entre compañeros de grupo se regala el excedente. Lote G requiere OK del usuario.
+- R3 aprobado: chat en inglés; entre compañeros de grupo se regala el excedente.
 ## Pendientes
 - R3 y E5 mínimo hechos. E4 (refinado) opcional. P4 (búsqueda web) sin integrar.
 - No demostrados en vivo: ≥ 4 h, muerte nueva con reaparición, r1_flee sin alas, recarga y equipo desde el lote B.

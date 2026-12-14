@@ -194,7 +194,6 @@ el usuario mire una conversación en el panel.
 - **Criterios de aceptación:** de ≥ 20 usos solo se llegó a 14 (a ~1 uso/min, con la regeneración de SP como límite); se cumplen 0 bucles de SP y 0 muertes.
 - **Decisión del usuario:** el beneficio se da por evidente (más daño por golpe) y no se mide la mejora de exp/h.
 
-**Limitación observada:** con INT 5 el SP se regenera lento (~1 Bash por minuto). Más usos exigirían INT,
-pociones de SP o descansos por SP, y cada opción tiene su coste en tiempo de caza.
+**Mejora siguiente:** más SP para más Bash (INT en la build, pociones de SP o descanso por SP).
 
 

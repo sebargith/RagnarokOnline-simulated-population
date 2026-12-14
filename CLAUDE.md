@@ -9,5 +9,5 @@ continúa en el checkout existente `D:/Ragnarok Agents/m4-continuous`, rama
 leer [HANDOFF](HANDOFF.md) y [estado](docs/CURRENT_STATE.md); al planificar, también
 [roadmap](docs/ROADMAP.md). No implementar en la raíz antigua.
 
-Los servicios, puertos, GPU y bases son compartidos. Verificar quién los usa
-antes de una prueba; no reinicializar datos ni reiniciar al jugador por rutina.
+Crear, desplegar y probar rápido: personajes y datos de prueba se crean o modifican directo cuando
+aceleran el trabajo; pruebas en vivo cortas. Solo la cuenta y el personaje del usuario no se tocan.

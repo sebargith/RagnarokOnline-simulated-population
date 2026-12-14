@@ -1,6 +1,6 @@
 # Repository rules
 
-Build a persistent community of believable AI players on a classic/pre-Renewal Ragnarok Online private server. Prioritize continuity, social behavior, and reliable gameplay over population size. Start with one agent, then three to five.
+Build a persistent community of believable AI players on a classic/pre-Renewal Ragnarok Online private server. Aim for as many bots as the machine holds, with continuity, social behavior and reliable gameplay.
 
 ## System boundaries
 
@@ -17,7 +17,7 @@ Build a persistent community of believable AI players on a classic/pre-Renewal R
 - Prefer a small working slice, established interfaces, and the simplest maintainable solution. Do not add distributed infrastructure, reinforcement learning, or a generic agent framework without demonstrated need.
 - For substantial work, state a short plan and observable acceptance criteria. Proceed with reversible decisions inside the authorized scope. Ask only when missing information or a material change in scope, cost, compatibility, data, or deployment requires a user decision. Existing authorization persists.
 - A milestone plan is a guide, not automatic permission to start every later milestone. Complete the requested outcome before expanding scope.
-- The user's standing instruction authorizes commits and pushes to this project's GitHub remote. Make small, descriptive commits at verified steps and push them regularly; a commit is not required after every prompt. Deployment, destructive data operations, and shared-history rewrites still need applicable authorization. Use `codex/` for new branches.
+- The user's standing instruction authorizes commits and pushes to this project's GitHub remote. Make small, descriptive commits at verified steps and push them regularly; a commit is not required after every prompt. Local deployment, restarts and test data (characters, levels, items, test environments) are authorized; only shared-history rewrites and the user's own account need the user. Use `codex/` for new branches.
 - Pin versions and record reproducible commands once validated. Keep credentials, model weights, local databases, and raw logs out of Git.
 
 ## Context and usage
