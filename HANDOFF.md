@@ -50,7 +50,10 @@ el Job Changer ya ofrece 6 clases, docs desactualizadas). Resultado 1 HECHO (202
 público, campo solo `local`, 0 cambios de campo, 0 desconexiones o muertes; RAM: cliente ~92 MB privados, supervisor
 ~28 MB privados (~135 MB de working set por bot). La GPU sobre el límite ya no para: sigue sin Gemma. La señal
 del panel con Gemma quedó inconclusa (se mide con observed_samples). Encuentro: prt_fild06:183:145:5.
-Siguiente: Resultado 2 (habilidades en combate).
+Resultado 2 HECHO (2026-12-14; EXTERNAL_REVIEW §6): Bash por attackSkillSlot solo si está aprendida y con SP > 30 %;
+el descanso por HP espera SP 50 %; eventos skill/skill_fail; refit al aprender; `--no-skills`. En vivo: Tarin 14 usos,
+0 rechazos/bucles/muertes. El usuario cortó el A/B: no se mide exp/h ("si pega más fuerte mata más rápido"), sin pruebas largas.
+Siguiente: Resultado 3 (Acolyte/Archer con el Job Changer existente y el generador de personajes).
 Ahora no hay grupo; los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.

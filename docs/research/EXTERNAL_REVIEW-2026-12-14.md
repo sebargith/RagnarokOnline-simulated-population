@@ -176,3 +176,25 @@ y 10 bots.
 **Siguiente:** Resultado 2 (habilidades en combate). La prueba de la señal con Gemma puede repetirse cuando
 el usuario mire una conversación en el panel.
 
+## 6. Resultado 2: resultado (2026-12-14)
+
+**Hecho.** Bash (SM_BASH) mediante `attackSkillSlot` de OpenKore.
+- **Cuándo se usa:** solo si el personaje la aprendió (habilidades observadas en el sample) y con SP > 30 %.
+- **Nivel:** sin `lvl`, así que OpenKore usa el nivel aprendido.
+- **Descanso:** el descanso por HP dura hasta que el SP llega al 50 % (`sitAuto_sp_upper 50`); no hay descanso por SP solo.
+- **Observador:** registra SP, habilidades aprendidas, cada uso confirmado por el servidor (`skill`) y cada rechazo (`skill_fail`, causa 1 = falta de SP).
+- **Resumen:** `skills` con usos, daño, rechazos y `no_sp_loops`.
+- **Recarga:** una habilidad recién aprendida regenera el perfil en el mismo campo.
+- **Control:** `--no-skills` sirve de brazo de control; `scripts/r2_skills_ab.py` es un driver A/B en cruce.
+
+**Prueba en vivo:** se cortó por decisión del usuario tras ~14 min del primer tramo; el A/B quedó sin hacer.
+- **Tarin con Bash** (Bash 2, SP máx. 52): 14 usos confirmados, 1696 de daño, 0 rechazos, 0 bucles de SP, 0 muertes, 0 desconexiones.
+- **Nilo de control:** 0 muertes.
+- **Exp/h:** no se mide por falta de comparación válida. Tarin pasó 341 s de 823 en ir a vender y Nilo 216 s, y son bots distintos.
+- **Criterios de aceptación:** de ≥ 20 usos solo se llegó a 14 (a ~1 uso/min, con la regeneración de SP como límite); se cumplen 0 bucles de SP y 0 muertes.
+- **Decisión del usuario:** el beneficio se da por evidente (más daño por golpe) y no se mide la mejora de exp/h.
+
+**Limitación observada:** con INT 5 el SP se regenera lento (~1 Bash por minuto). Más usos exigirían INT,
+pociones de SP o descansos por SP, y cada opción tiene su coste en tiempo de caza.
+
+

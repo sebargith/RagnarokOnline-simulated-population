@@ -55,7 +55,7 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 
 ## Después
 
-**Siguiente (plan adoptado el 2026-12-14, pendiente de OK para empezar):**
+**Siguiente (plan adoptado el 2026-12-14; 1 y 2 hechos):**
 1. validar y medir (señal de observación, memoria acotada del supervisor, RAM por proceso);
 2. habilidades en combate;
 3. Acolyte y Archer y el generador de personajes;
