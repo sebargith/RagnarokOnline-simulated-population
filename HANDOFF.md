@@ -1,5 +1,5 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-13 por Claude (R3 cerrado; E5 mínimo, chat de grupo y R4 planes compartidos hechos).
+Actualizado: 2026-12-13 por Claude (R3 cerrado; E5 mínimo, chat de grupo, R4 planes compartidos y R5 trío hechos).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con economía E5.
@@ -38,8 +38,10 @@ Comunidad creíble pre-Renewal. Siguiente: R3 (dos agentes que se comunican) con
 R3 cerrado (2026-12-13; S6 por decisión del usuario, docs/evidence/R3-two-agents.md). E5 mínimo hecho (docs/E5_DESIGN.md:
 venta 3 Red Herb por 42 z, conciliada). Chat de grupo hecho
 (docs/R3_PARTY_CHAT.md). R4 planes compartidos hecho
-(docs/R4_SHARED_PLANS.md; field.json de ambos = prt_fild06). Siguiente: elegir con el usuario entre escala a 3 bots o la prueba larga ≥ 4 h (docs/ROADMAP.md).
-Ahora no hay grupo; Tarin 25 Red Herb y 976 z, Nilo 27 y 4111 z; los registros de tratos (runtime/<bot>/deals.sqlite) están conciliados.
+(docs/R4_SHARED_PLANS.md). R5 trío hecho (docs/R5_THREE_AGENTS.md): Sela (r5novice, runtime/r1-sela, 8774; contraseña en
+runtime/r5/secrets.json, no mostrar), turnos en el chat de grupo, líder Nilo. Siguiente: elegir con el usuario (prueba ≥ 4 h,
+estancia mínima en campo para novatos, más bots).
+Ahora no hay grupo; los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
 docs/CURRENT_STATE.md; docs/ROADMAP.md; docs/ARCHITECTURE.md; docs/research/AUDIT-2026-12.md.

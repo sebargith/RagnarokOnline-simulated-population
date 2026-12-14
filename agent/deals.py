@@ -76,12 +76,14 @@ class DealLedger:
         row = self.db.execute(f"SELECT {', '.join(keys)} FROM deal WHERE id=?", (key,)).fetchone()
         return dict(zip(keys, row)) if row else None
 
-    def failed(self, key, before, after, error):
-        """r1_act gave up: nothing may have moved."""
+    def failed(self, key, before, after, error, started=True):
+        """r1_act gave up: nothing may have moved. A request r1_act refused before starting the exchange (its
+        failure carries no counts, e.g. 'peer too far') sent nothing to the server; a failed send may have."""
         d = self.get(key)
         if not d:
             return None
-        status = 'not_applied' if before is not None and before == after else 'ambiguous'
+        refused = not started and not str(error).startswith('send')
+        status = 'not_applied' if refused or (before is not None and before == after) else 'ambiguous'
         self._set(key, before=before, after=after, status=status, ended=self.clock(), note=str(error)[:200])
         return status
 

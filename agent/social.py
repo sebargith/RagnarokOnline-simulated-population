@@ -36,6 +36,11 @@ and hands at most one request at a time to r1_act.
   other accepts only a field among its own validated options, while fit and with no deal open, and the supervisor
   then applies it as its own 'party_plan' field decision. The plan holds (own level-up decisions keep it while it
   stays valid) until either bot dies there, the party breaks, or the peer is offline for PLAN_OFFLINE_S.
+- Three or more bots (R5, docs/R5_THREE_AGENTS.md): the leader is the first project bot name. Party chat has one
+  floor: a conversation line opens it between its speaker and the member it names ('Sela, ...' / 'Hey Sela') or
+  else the speaker's turn partner (the next online member by name, cyclically); only those two talk until it
+  closes (MAX_TURNS lines or IDLE_S). A request is answered only by the asker's turn partner. With two bots this
+  is the same as before.
 - Test fixture (r3_pair only, declared in its report): {'stock': {item: wanted}, 'reciprocity_full': [peers],
   'propose': field (propose it once at the start, and move there too if accepted)}.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
@@ -47,6 +52,8 @@ import math
 import re
 import time
 from pathlib import Path
+
+from agent.conversation import TEXT_MAX
 
 GREETING = 'Hi {name}!'
 GREET_COOLDOWN_S = 30 * 60
@@ -161,6 +168,7 @@ class SocialController:
         self.resay = None      # a party line r1_act refused for its gap: {'kind', 'peer', 'text', 'about', 'at', 'tries'}
         self.sale_heard = None # a peer's sale offer {'peer', 'item', 'amount', 'zeny', 't'}
         self.topic = None      # an own fact to open a party conversation with {'text', 't'}
+        self.floor = None      # the party-chat conversation now open {'a', 'b', 'lines', 'last'} (R5)
         self.started = self.clock()
         self.was = {}          # previous own sample facts: 'base', 'dead', 'supply', 'map'
         self.proposal = None   # own field proposal waiting for an answer {'field', 'move', 't', 'said'}
@@ -295,6 +303,41 @@ class SocialController:
                 return self._party_say('propose', peer, PROPOSE.format(field=q['field']), now, q)
         return None
 
+    def leader(self):
+        """The party leader: the first project bot name (the same for every bot)."""
+        return min({self.me} | (self.peers - self.ignore))
+
+    def turn_partner(self, who):
+        """The next online party member after who, by name and cyclically (R5); None alone."""
+        online = sorted({n for n in ((self.party or {}).get('online') or ()) if n not in self.ignore} | {who})
+        if len(online) < 2:
+            return None
+        return online[(online.index(who) + 1) % len(online)]
+
+    def _addressed(self, speaker, text, names=None):
+        """The member a line names at its start ('Sela, ...', 'Hey Sela!'), if any; by default the
+        online party members, for public chat every known bot."""
+        head = re.sub(r'^(hey|hi|hello)\s+', '', text.strip(), flags=re.I)
+        for name in sorted(((self.party or {}).get('online') or ()) if names is None else names):
+            if name != speaker and name not in self.ignore and re.match(rf'{re.escape(name)}\b', head):
+                return name
+        return None
+
+    def _floor_line(self, speaker, text, t):
+        """Track the single party-chat conversation every member derives from the same lines."""
+        f = self.floor
+        if f and t - f['last'] <= IDLE_S and f['lines'] < MAX_TURNS:
+            if speaker in (f['a'], f['b']):
+                f['lines'] += 1
+                f['last'] = t
+            return
+        partner = self._addressed(speaker, text) or self.turn_partner(speaker)
+        self.floor = {'a': speaker, 'b': partner, 'lines': 1, 'last': t} if partner else None
+
+    def floor_open(self, now):
+        f = self.floor
+        return bool(f and now - f['last'] <= IDLE_S and f['lines'] < MAX_TURNS)
+
     def _party_peer(self, name):
         """A member of this bot's party, online now: reachable over party chat at any distance."""
         return self.in_party(name) and name in ((self.party or {}).get('online') or ())
@@ -304,13 +347,13 @@ class SocialController:
         if self.invite:
             inv, self.invite = self.invite, None
             if now - inv['t'] <= INVITE_REPLY_S:
-                leaders = {party_name(p): p for p in self.peers if p not in self.ignore and p < self.me}
-                accept = inv['party'] in leaders and not self.in_party()
+                leader = self.leader()
+                accept = leader != self.me and inv['party'] == party_name(leader) and not self.in_party()
                 return self._party_act('party_reply', 'invite', now, party=inv['party'], accept=accept)
         if self.party is None:
             return None  # membership unknown yet
         for peer in sorted(self.peers):
-            if self.me > peer or peer in self.ignore or peer not in self.present or self.in_party(peer):
+            if self.me != self.leader() or peer in self.ignore or peer not in self.present or self.in_party(peer):
                 continue
             c = self.conv.get(peer)
             talked = c and any(line['speaker'] == peer for line in c['lines'])
@@ -352,7 +395,8 @@ class SocialController:
         if self.ledger:
             status = (self.ledger.completed(f['id'], e.get('before'), e.get('after'), e.get('zeny_before'),
                                             e.get('zeny_after')) if ok
-                      else self.ledger.failed(f['id'], e.get('before'), e.get('after'), e.get('error', '')))
+                      else self.ledger.failed(f['id'], e.get('before'), e.get('after'), e.get('error', ''),
+                                              started='before' in e))
         if ok and status == 'pending':
             self.verify = {'id': f['id'], 'item': f['item'], 'peer': f['peer'], 'role': role, 'amount': f.get('amount'),
                            'zeny': f.get('zeny', 0), 'until': now + VERIFY_S, 'next': now}
@@ -467,8 +511,8 @@ class SocialController:
             self.ask = None
         if self.ask or blocked or not self._stocked() or not self._fit():
             return None
-        for peer in sorted(self.peers):
-            if peer in self.ignore or peer not in self.present or not self.in_party(peer):
+        for peer in [self.turn_partner(self.me)]:  # R5: only the turn partner answers a request
+            if peer is None or peer in self.ignore or peer not in self.present or not self.in_party(peer):
                 continue
             for item, (name, _) in sorted(STOCK.items()):
                 have, want = self.have(item), self.want(item)
@@ -500,6 +544,9 @@ class SocialController:
         now = self.clock()
         for e in events:
             kind = e.get('type')
+            if kind == 'act_done' and e.get('action') == 'say' and e.get('channel') == 'party' \
+                    and not trade_line(e.get('text') or ''):
+                self._floor_line(self.me, e['text'].strip(), e['t'])  # own party line: the floor counts it too
             if kind == 'sample' and e.get('connected'):
                 self._facts_changed(e)
                 self.sample = e
@@ -522,6 +569,9 @@ class SocialController:
             elif kind == 'party_invite':
                 self.invite = {'party': e.get('party', ''), 't': e['t']}
             elif kind == 'chat' and e.get('channel') == 'party':
+                text = (e.get('text') or '').strip()
+                if e.get('speaker') in self.peers and text and not trade_line(text):  # own lines: from act_done
+                    self._floor_line(e['speaker'], text, e['t'])
                 self._party_line(e)
             elif kind == 'chat':
                 peer = e.get('speaker')
@@ -529,6 +579,8 @@ class SocialController:
                     if self.relations:
                         self.relations.heard(peer, e.get('text', ''), e['channel'])
                     self._bump(peer, 'messages_in')
+                    if self._addressed(peer, e.get('text', ''), self.peers | {self.me}) not in (None, self.me):
+                        continue  # 'Hello Nilo...' heard by Sela is not said to Sela (R5)
                     c = self._line(peer, peer, e.get('text', ''), e['t'])
                     if c and c['closed'] is None:
                         c['due'] = e['t']
@@ -593,7 +645,11 @@ class SocialController:
                     if c and self._party_peer(f['peer']):
                         # too far for public chat, but in the party: carry the conversation over party chat
                         c['channel'] = 'party'
-                        self.outbox = {'peer': f['peer'], 'text': f['text'], 'since': now, 'channel': 'party'}
+                        # name the peer, so a third member knows who this line is for (R5 floor)
+                        named = f"{f['peer']}, {f['text']}"
+                        text = f['text'] if self._addressed(self.me, f['text']) == f['peer'] or len(named) > TEXT_MAX \
+                            else named
+                        self.outbox = {'peer': f['peer'], 'text': text, 'since': now, 'channel': 'party'}
                     else:
                         self.outbox = self.outbox or {'peer': f['peer'], 'text': f['text'], 'since': now}
         for peer, c in list(self.conv.items()):
@@ -679,8 +735,10 @@ class SocialController:
         if opened is not None and now - opened < OPEN_COOLDOWN_S:
             return None
         online = set((self.party or {}).get('online') or ())
-        for peer in sorted(self.peers):
-            if peer in self.ignore or not self.in_party(peer) or peer not in online:
+        if self.floor_open(now):
+            return None  # one party conversation at a time (R5)
+        for peer in [self.turn_partner(self.me)]:
+            if peer is None or peer in self.ignore or not self.in_party(peer) or peer not in online:
                 continue
             c = self.conv.get(peer)
             if c and (c['closed'] is None or now - c['closed'] < REOPEN_S):
@@ -702,7 +760,7 @@ class SocialController:
             return
         self._bump(peer, 'messages_in')
         m = REQUEST_RE.match(text)
-        if m and m.group(2) in NAMES:
+        if m and m.group(2) in NAMES and self.turn_partner(peer) == self.me:
             self.request = {'peer': peer, 'item': NAMES[m.group(2)], 'amount': int(m.group(1)), 't': e['t']}
             return
         m = OFFER_RE.match(text)
@@ -738,6 +796,9 @@ class SocialController:
             self.proposal = None
         if trade_line(text) or not text or not self.in_party(peer):
             return
+        f = self.floor
+        if not f or {f['a'], f['b']} != {peer, self.me}:
+            return  # the floor belongs to two other members (R5): listen, do not answer
         # any other line from a party member: conversation over party chat, at any distance
         if self.relations:
             self.relations.heard(peer, text, 'party')

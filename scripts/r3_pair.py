@@ -137,22 +137,27 @@ def plan_stats(by_bot, field, agreed_at):
         reload = next((e for e in ev if e['type'] == 'reloaded' and e.get('lockMap') == field and e.get('ok')), None)
         there = next((e for e in ev if e['type'] == 'sample' and e.get('map') == field and e['t'] >= agreed_at), None)
         out[bot] = {'reloaded_to_field': bool(reload), 'arrived_s': round(there['t'] - agreed_at) if there else None}
-    a, b = ([(e['t'], e.get('map')) for e in by_bot[k] if e['type'] == 'sample' and e.get('map')] for k in ('tarin', 'nilo'))
-    pairs = []
-    for t, m in a:
-        near = min(b, key=lambda x: abs(x[0] - t), default=None)
-        if near and abs(near[0] - t) <= 6:
-            pairs.append((m, near[1]))
-    out['samples_paired'] = len(pairs)
-    out['same_map_share'] = round(sum(1 for x, y in pairs if x == y) / len(pairs), 2) if pairs else None
-    out['both_on_field_share'] = round(sum(1 for x, y in pairs if x == y == field) / len(pairs), 2) if pairs else None
+    maps = [[(e['t'], e.get('map')) for e in by_bot[k] if e['type'] == 'sample' and e.get('map')] for k in by_bot]
+    rows = []
+    for t, m in maps[0] if maps else []:
+        row = [m]
+        for other in maps[1:]:
+            near = min(other, key=lambda x: abs(x[0] - t), default=None)
+            if not near or abs(near[0] - t) > 6:
+                break
+            row.append(near[1])
+        else:
+            rows.append(row)
+    out['samples_paired'] = len(rows)
+    out['same_map_share'] = round(sum(1 for r in rows if len(set(r)) == 1) / len(rows), 2) if rows else None
+    out['both_on_field_share'] = round(sum(1 for r in rows if set(r) == {field}) / len(rows), 2) if rows else None
     return out
 
 
 GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party, 'deal': deal, 'sale': sale, 'plan': plan}
 
 
-SOLO_KILLS_PER_H = {'tarin': 305, 'nilo': 413}  # S1, 15 min, both on prt_fild08 without a party
+SOLO_KILLS_PER_H = {'tarin': 305, 'nilo': 413}  # S1, 15 min, both on prt_fild08 without a party (none for sela yet)
 CONVERSATION_GAP_S = 90
 
 
@@ -167,15 +172,10 @@ def hold_stats(by_bot, seconds, party_at_start=None):
         kills = sum(1 for e in ev if e['type'] == 'kill')
         said = [e for e in ev if e['type'] == 'act_done' and e.get('action', 'say') == 'say']
         heard = [e for e in ev if e['type'] == 'chat' and e.get('speaker') in names - {BOTS[bot]}]
-        lines = sorted(e['t'] for e in said + heard if e.get('channel') in ('public', 'whisper')
+        lines = sorted((e['t'], e.get('speaker') or BOTS[bot]) for e in said + heard
+                       if e.get('channel') in ('public', 'whisper')
                        or (e.get('channel') == 'party' and not trade_line(e.get('text') or '')))
-        convs, run = [], []
-        for t in lines:
-            if run and t - run[-1] > CONVERSATION_GAP_S:
-                convs.append(len(run)); run = []
-            run.append(t)
-        if run:
-            convs.append(len(run))
+        convs = [len(r) for r in conversation_runs(lines)]
         party_s, since = 0.0, None
         start = (party_at_start or {}).get(bot)  # the party state carried into the hold (no event repeats it)
         if start and start.get('joined') and names <= set(start.get('online') or ()):
@@ -291,28 +291,69 @@ def party_chat(by_bot, near_max=9):
     said = sorted((e['t'], BOTS[b], e.get('text')) for b, ev in by_bot.items() for e in ev
                   if e['type'] == 'act_done' and e.get('action', 'say') == 'say' and e.get('channel') == 'party'
                   and not trade_line(e.get('text') or ''))
-    runs, cur = [], []
-    for line in said:
-        if cur and line[0] - cur[-1][0] > CONVERSATION_GAP_S:
-            runs.append(cur); cur = []
-        cur.append(line)
-    if cur:
-        runs.append(cur)
+    runs = conversation_runs(said)
     pos = {b: [(e['t'], e.get('map'), e.get('x'), e.get('y')) for e in ev if e['type'] == 'sample' and e.get('x') is not None]
            for b, ev in by_bot.items()}
     out = []
     for run in runs:
         t0, t1 = run[0][0] - 5, run[-1][0] + 5
         far = None
-        a, b = list(pos.values())[:2] if len(pos) >= 2 else ([], [])
+        keys = {v: k for k, v in BOTS.items()}
+        talkers = sorted({keys[who] for _, who, _ in run if who in keys})
+        pair = talkers[:2] if len(talkers) >= 2 else list(pos)[:2]  # the two who talked (R5: one floor)
+        a, b = (pos.get(k, []) for k in pair) if len(pair) == 2 else ([], [])
         for ta, ma, xa, ya in (p for p in a if t0 <= p[0] <= t1):
             near = min((p for p in b if abs(p[0] - ta) <= 6), key=lambda p: abs(p[0] - ta), default=None)
             if near and near[1] == ma:
                 d = max(abs(xa - near[2]), abs(ya - near[3]))
                 far = d if far is None else max(far, d)
-        out.append({'lines': len(run), 'max_distance': far, 'transcript': [f'{who}: {text}' for _, who, text in run]})
+        out.append({'lines': len(run), 'speakers': sorted({who for _, who, _ in run}), 'max_distance': far,
+                    'transcript': [f'{who}: {text}' for _, who, text in run]})
     return {'conversations': out, 'far_conversation': any(c['lines'] >= 4 and (c['max_distance'] or 0) > near_max
-                                                           for c in out)}
+                                                           for c in out),
+            # R5: a conversation run with more than two speakers means a third member broke into an open floor
+            'floor_violations': floor_violations(said),
+            'answers_per_request': answers_per_request(by_bot)}
+
+
+def conversation_runs(lines):
+    """Split (t, speaker, ...) lines into conversations: a gap over CONVERSATION_GAP_S, or a third speaker after two
+    (R5: with three bots one pair may start talking right after another pair closed its conversation)."""
+    runs, cur, who = [], [], set()
+    for line in lines:
+        if cur and (line[0] - cur[-1][0] > CONVERSATION_GAP_S or (line[1] not in who and len(who) >= 2)):
+            runs.append(cur); cur, who = [], set()
+        cur.append(line); who.add(line[1])
+    if cur:
+        runs.append(cur)
+    return runs
+
+
+def floor_violations(said):
+    """R5: replay the party floor every bot derives (a run closes after MAX_TURNS lines or IDLE_S of silence) and
+    count runs with a third speaker in them."""
+    from agent.social import IDLE_S, MAX_TURNS
+    runs, cur = [], []
+    for t, who, _ in said:
+        if cur and (t - cur[-1][0] > IDLE_S or len(cur) >= MAX_TURNS):
+            runs.append(cur); cur = []
+        cur.append((t, who))
+    if cur:
+        runs.append(cur)
+    return sum(1 for r in runs if len({who for _, who in r}) > 2)
+
+
+def answers_per_request(by_bot, window_s=30):
+    """R5: party trade answers (offer, sale or decline) to each request within window_s; more than one is a duplicate."""
+    from agent.social import DECLINE_RE, OFFER_RE, REQUEST_RE, SALE_RE
+    said = sorted((e['t'], b, e.get('text') or '') for b, ev in by_bot.items() for e in ev
+                  if e['type'] == 'act_done' and e.get('action', 'say') == 'say' and e.get('channel') == 'party')
+    out = []
+    for t, b, text in said:
+        if REQUEST_RE.match(text):
+            out.append(sum(1 for t2, b2, x in said if b2 != b and 0 <= t2 - t <= window_s
+                           and any(r.match(x) for r in (OFFER_RE, SALE_RE, DECLINE_RE))))
+    return out
 
 
 def main():
@@ -329,8 +370,11 @@ def main():
                     help='declared test adjustments per character, e.g. \'{"Tarin": {"stock": {"507": 20}}}\'; '
                          'written to runtime/shared/r3-fixture.json for this run only and recorded in the report')
     ap.add_argument('--ram-min-gib', type=float, default=0.5)
+    ap.add_argument('--bots', default='tarin,nilo', help='comma-separated characters of run_r1 (R5: tarin,nilo,sela)')
     ap.add_argument('--out', type=Path, help='report path (default <runtime>/shared/r3-<goal>-<time>.json)')
     args = ap.parse_args()
+    BOTS.clear()
+    BOTS.update({b: run_r1.CHARACTERS[b]['name'] for b in args.bots.split(',')})
     runtime = args.runtime.resolve()
     base = [PY, str(ROOT/'scripts/run_r1.py')]
     started = time.time()

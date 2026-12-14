@@ -55,6 +55,8 @@ CHARACTERS = {
               'secrets': 'p1/secrets.json', 'policy': 'config/r1-policy.json', 'same_account': ['p1/processes.json']},
     'nilo': {'name': 'Nilo', 'userid': 'p5novice', 'port': 8773, 'client': 'r1-nilo', 'dir': 'r1-nilo',
              'secrets': 'p5/secrets.json', 'policy': 'config/r1-policy-nilo.json', 'same_account': ['p5/processes.json']},
+    'sela': {'name': 'Sela', 'userid': 'r5novice', 'port': 8774, 'client': 'r1-sela', 'dir': 'r1-sela',
+             'secrets': 'r5/secrets.json', 'policy': 'config/r1-policy-sela.json', 'same_account': []},  # R5
 }
 WHO = 'tarin'
 NAME, USERID, PORT, CLIENT = 'Tarin', 'p1solo', 8772, 'r1-tarin'
@@ -444,7 +446,7 @@ def preflight(runtime):
     out = {'services': {n: alive(v['pid']) for n, v in services.items()},
            'character': NAME, 'same_account_registries': same_account(runtime),
            'r1_registry': (paths(runtime)['base']/'processes.json').exists(),
-           'ports_free': {port: m1.available(port) for port in (8770, 8771, 8772, 8773)}, **resources()}
+           'ports_free': {port: m1.available(port) for port in sorted({8770, 8771} | {c['port'] for c in CHARACTERS.values()})}, **resources()}
     out['ok'] = (all(out['services'][n] for n in ('mariadb', 'login-server', 'char-server', 'map-server'))
                  and not out['same_account_registries'] and not out['r1_registry'] and out['ports_free'][PORT]
                  and out['ram_available'] >= RAM_MIN and out['gpu_used_mib'] is not None

@@ -143,6 +143,29 @@ class Goals(unittest.TestCase):
         self.assertEqual((st['tarin']['arrived_s'], st['nilo']['arrived_s'], st['nilo']['reloaded_to_field']), (88, 189, True))
         self.assertEqual((st['samples_paired'], st['same_map_share'], st['both_on_field_share']), (4, .75, .5))
 
+    def test_three_bot_floor_and_request_answers(self):
+        say = lambda t, text: {'type': 'act_done', 'action': 'say', 'channel': 'party', 'text': text, 't': t}
+        old = dict(r3_pair.BOTS)
+        r3_pair.BOTS.update(sela='Sela')
+        try:
+            ev = {'nilo': [say(0, 'Base level 20 now.'), say(10, 'Yes!'), say(200, 'Could you spare 1 Apple?')],
+                  'sela': [say(5, 'Congrats Nilo!'), say(205, 'Sure, sending 1 Apple.')],
+                  'tarin': [say(12, 'Me too!'),                                  # third speaker inside the floor
+                            say(206, "Sorry, I can't spare Apple now.")]}        # second answer: duplicate
+            r = r3_pair.party_chat(ev)
+            self.assertEqual((r['floor_violations'], r['answers_per_request']), (1, [2]))
+            ev['tarin'] = [say(120, 'Hi all.')]                                  # after the floor closed: fine
+            ev['sela'] = ev['sela'][:1]
+            r = r3_pair.party_chat(ev)
+            self.assertEqual((r['floor_violations'], r['answers_per_request']), (0, [0]))
+            # back-to-back conversations of two different pairs are two conversations, not one of 4 lines
+            ev = {'nilo': [say(0, 'Back from town.'), say(10, 'Good.'), say(25, 'Nice!')],
+                  'sela': [say(5, 'Nice!')], 'tarin': [say(20, 'Back from town too.')]}
+            r = r3_pair.party_chat(ev)
+            self.assertEqual([c['speakers'] for c in r['conversations']], [['Nilo', 'Sela'], ['Nilo', 'Tarin']])
+        finally:
+            r3_pair.BOTS.clear(); r3_pair.BOTS.update(old)
+
     def test_party_needs_both_bots_in_the_same_party_online(self):
         def state(members, online=None, party='Nilo group'):
             return {'type': 'party_state', 'joined': bool(members), 'party': party, 'leader': 'Nilo',

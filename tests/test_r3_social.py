@@ -424,6 +424,118 @@ class SharedPlan(Base):
         self.assertIsNone(nilo.step([]))                          # stale after 10 min: dropped
 
 
+class Trio(Base):
+    """R5 (docs/R5_THREE_AGENTS.md): three bots share one party chat floor and one leader."""
+    BOTS = ['Nilo', 'Sela', 'Tarin']
+
+    def bot(self, me, talker=False, lines=None):
+        service = FakeService(lines)
+        t = Talker(service, me, 'test persona', clock=self.clock) if talker else None
+        c = SocialController(me, self.BOTS, Path(self.tmp.name)/f'{me}-t.json', ignore=['Visitor'], clock=self.clock,
+                             talker=t, relations=Relations(Path(self.tmp.name)/f'{me}-t.sqlite', me, clock=self.clock))
+        c.step([{'type': 'sample', 'connected': True, 'hp': 90, 'hp_max': 100, 'dead': 0, 'map': 'prt_fild06',
+                 'inventory': {'601': 3, '512': 20, '507': 20}, 'zeny': 1000, 't': self.clock.t},
+                {'type': 'party_state', 'joined': True, 'party': 'Nilo group', 'leader': 'Nilo', 'members': self.BOTS,
+                 'online': self.BOTS, 't': self.clock.t}])
+        c.inflight = None
+        self.trio.append(c)
+        return c
+
+    def setUp(self):
+        super().setUp()
+        self.trio = []
+
+    def tearDown(self):
+        for c in self.trio:
+            c.close()
+        super().tearDown()
+
+    def party_line(self, speaker, text):
+        return chat(speaker, text, self.clock.t, channel='party')
+
+    def drive(self, c, events):
+        """Step a bot until it answers (the draft arrives a step later) or stays silent."""
+        r = c.step(events)
+        for _ in range(3):
+            if r:
+                break
+            self.clock.t += 1
+            r = c.step([])
+        return r
+
+    def test_turn_partner_is_the_next_online_member(self):
+        c = self.bot('Sela')
+        self.assertEqual([c.turn_partner(n) for n in self.BOTS], ['Sela', 'Tarin', 'Nilo'])
+        c.party['online'] = ['Nilo', 'Tarin']
+        self.assertEqual(c.turn_partner('Tarin'), 'Nilo')
+
+    def test_only_the_first_name_leads_and_others_accept_only_its_party(self):
+        sela = self.bot('Sela')
+        sela.party = {'joined': False, 'members': [], 'online': []}
+        sela.present['Tarin'] = self.clock.t
+        sela.relations.bump('Tarin', 'messages_in')
+        r = sela.step([])
+        self.assertTrue(r is None or not r['action'].startswith('party_'))   # Sela never creates 'Sela group'
+        sela.inflight = None
+        self.assertEqual(sela.leader(), 'Nilo')
+        r = sela.step([{'type': 'party_invite', 'party': 'Tarin group', 't': self.clock.t}])
+        self.assertFalse(r['accept'])
+        sela.inflight = None
+        self.clock.t += 1
+        r = sela.step([{'type': 'party_invite', 'party': 'Nilo group', 't': self.clock.t}])
+        self.assertTrue(r['accept'])
+
+    def test_opener_is_answered_by_the_turn_partner_only(self):
+        sela = self.bot('Sela', talker=True, lines=['Congrats Nilo!'])
+        tarin = self.bot('Tarin', talker=True, lines=['Nice one.'])
+        opener = self.party_line('Nilo', 'Base level 20 now.')
+        r = self.drive(sela, [opener])
+        self.assertEqual((r['channel'], r['text']), ('party', 'Congrats Nilo!'))
+        self.assertIsNone(self.drive(tarin, [opener]))         # Tarin listens
+        self.clock.t += 1
+        reply = self.party_line('Sela', 'Congrats Nilo!')
+        self.assertIsNone(self.drive(tarin, [reply]))          # still Nilo and Sela's floor
+        self.assertNotIn('Nilo', tarin.conv)
+        self.assertNotIn('Sela', tarin.conv)
+
+    def test_a_line_naming_a_member_goes_to_that_member(self):
+        nilo = self.bot('Nilo', talker=True, lines=['Sure, Tarin.'])
+        sela = self.bot('Sela', talker=True, lines=['me too'])
+        line = self.party_line('Tarin', 'Hey Nilo, how is it going?')   # turn partner of Tarin is Nilo anyway
+        self.assertIsNotNone(self.drive(nilo, [line]))
+        self.assertIsNone(self.drive(sela, [line]))
+        self.clock.t += IDLE_S + 1
+        sela.step([]); nilo.step([])
+        line = self.party_line('Nilo', 'Sela, are you there?')        # turn partner of Nilo is Sela
+        self.assertEqual(self.drive(sela, [line])['text'], 'me too')
+        tarin = self.bot('Tarin', talker=True, lines=['Yes, still here.'])
+        self.assertEqual(self.drive(tarin, [self.party_line('Nilo', 'Tarin, still hunting?')])['text'], 'Yes, still here.')
+
+    def test_opener_waits_while_two_others_talk(self):
+        tarin = self.bot('Tarin')
+        tarin.topic = {'text': 'Base level 20 now.', 't': self.clock.t}
+        tarin.step([self.party_line('Nilo', 'Base level 21 now.')])     # Nilo and Sela's floor opens
+        self.assertIsNone(tarin.step([]))
+        self.clock.t += IDLE_S + 1
+        self.assertEqual(tarin.step([])['text'], 'Base level 20 now.')  # floor closed: Tarin may open
+
+    def test_request_is_answered_only_by_the_askers_turn_partner(self):
+        sela, nilo = self.bot('Sela'), self.bot('Nilo')
+        ask = self.party_line('Tarin', 'Could you spare 1 Apple?')
+        self.assertIsNone(sela.step([ask]))                    # Sela is not Tarin's turn partner
+        self.assertIsNone(sela.request)
+        r = nilo.step([ask])
+        self.assertEqual((r['channel'], r['text']), ('party', 'Sure, sending 1 Apple.'))
+
+    def test_public_line_naming_another_bot_is_not_for_me(self):
+        sela = self.bot('Sela', talker=True, lines=['Hi Tarin!'])
+        self.assertIsNone(self.drive(sela, [chat('Tarin', 'Hello Nilo. Nice to see you again.', self.clock.t)]))
+        self.assertNotIn('Tarin', sela.conv)
+        self.clock.t += 1
+        r = self.drive(sela, [chat('Tarin', 'Hello Sela, how is the hunt?', self.clock.t)])
+        self.assertEqual(r['text'], 'Hi Tarin!')
+
+
 class Party(Base):
     def state(self, t, members=(), leader=''):
         return {'type': 'party_state', 'joined': bool(members), 'party': 'Nilo group' if members else '',
@@ -717,6 +829,20 @@ class Gift(Base):
             self.assertEqual(tarin.step([])['text'], 'Could you spare 1 Fly Wing?')
         finally:
             tarin.close()
+
+    def test_deal_refused_before_starting_is_not_applied(self):
+        """R5 trio: r1_act refused the give ('peer too far') before any trade request: nothing moved, nothing blocks."""
+        from agent.deals import DealLedger
+        ledger = DealLedger(Path(self.tmp.name)/'refused.sqlite', 'Tarin', clock=self.clock)
+        try:
+            for key, error, started, status in (('a', 'peer too far', False, 'not_applied'),
+                                                ('b', 'send: died', False, 'ambiguous'), ('c', 'timeout', True, 'ambiguous')):
+                ledger.begin(key, 'Nilo', 'give', 601, 1)
+                self.assertEqual(ledger.failed(key, None, None, error, started=started), status)
+                ledger.resolve(key, 'reviewed') if status == 'ambiguous' else None
+            self.assertFalse(ledger.blocked())
+        finally:
+            ledger.close()
 
 
 class Privacy(Base):

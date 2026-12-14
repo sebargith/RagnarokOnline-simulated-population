@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:  # run as a script: make scripts.* and agent.* importable
     sys.path.insert(0, str(ROOT))
-DIRS = {'tarin': 'r1', 'nilo': 'r1-nilo'}  # scripts/run_r1.py CHARACTERS
+DIRS = {'tarin': 'r1', 'nilo': 'r1-nilo', 'sela': 'r1-sela'}  # scripts/run_r1.py CHARACTERS
 FIRST_BYTES = 3 * 2**20  # first load: at most the tail of the file
 CHUNK_BYTES = 2**20      # each poll: at most this much new text
 IDLE_STOP_S, FIRST_REQUEST_S = 90, 90  # --window: stop after the window is gone

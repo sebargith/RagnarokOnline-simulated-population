@@ -12,7 +12,10 @@ Actualizado: 2026-12-12 (Claude).
 | Equipo | inicial | Blade, Guard, Adventurer's Suit, Sandals |
 | Cliente | detenido | detenido |
 
-Ambos cambiaron de clase con `first_job` (`completed/job_changed`, confirmado por el servidor).
+Sela (R5, 2026-12-13): cuenta `r5novice` 2000032, char 150008, `runtime/r1-sela/`, puerto 8774; novata creada solo con
+INSERT (Knife, Cotton Shirt, guardado en Prontera, ajuste declarado). Tras R5: Novice Base 9, cliente detenido.
+
+Tarin y Nilo cambiaron de clase con `first_job` (`completed/job_changed`, confirmado por el servidor).
 
 ## Qué corre y cómo
 
@@ -59,4 +62,6 @@ grupo y se regalan excedente por una necesidad pedida, conciliado con el servido
 ([E5](E5_DESIGN.md)): venta de 3 Red Herb por 42 z conciliada en objetos y Zeny. Chat de grupo
 hecho ([R3_PARTY_CHAT](R3_PARTY_CHAT.md)): 2 conversaciones en 30 min a > 100 casillas. R4 hecho
 ([R4](R4_SHARED_PLANS.md)): acuerdo de campo por chat de grupo, ejecutado y mantenido; ambos bots quedan en
-prt_fild06. Siguiente a elegir: escala o prueba larga ([ROADMAP](ROADMAP.md)). Lote G espera OK.
+prt_fild06. R5 hecho ([R5](R5_THREE_AGENTS.md)): trío en un grupo, 6 conversaciones de grupo por turnos, 0 intrusiones,
+1 respuesta por petición, 0 desconexiones. Siguiente a elegir: prueba larga ≥ 4 h, estancia mínima en campo para
+novatos o más bots ([ROADMAP](ROADMAP.md)). Lote G espera OK.
