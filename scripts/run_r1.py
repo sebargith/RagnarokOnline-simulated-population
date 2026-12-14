@@ -32,6 +32,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as wt
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -46,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from agent.build_policy import hunt_rule
 from scripts import m1, build_r1_profile
-from scripts.sysinfo import ram_sample
+from scripts.sysinfo import process_memory, ram_sample
 from agent.social import write_request
 
 # Per character: login, bridge port, client name, runtime dir, secrets, policy and
@@ -69,6 +70,7 @@ DEAL_ZENY_MAX = 1000  # r1_act.pl ZENY_MAX: the most a trade may carry
 CONSUMED = {512, 507, 601}  # useSelf_item Apple/Red Herb, teleport Fly Wing
 RAM_MIN, GPU_MAX = 2 * 1024**3, 14336
 DEATHS_MAX, DEATH_WINDOW_S = 3, 900
+EVENTS_WINDOW_S = 1800  # watch keeps this much of the session in memory; the final summary rereads the file
 FLY_WING = '601'
 JOB_CHANGER = ('prontera', 153, 190)  # config/npc/first-job-changer.txt; the first-job step talks from here
 APPROACH_S, APPROACH_NEAR = 900, 3
@@ -441,8 +443,11 @@ def resources(pid=None, gpu=True):
             used = int(raw.strip().splitlines()[0])
         except (OSError, subprocess.SubprocessError, ValueError, IndexError):
             used = None  # unknown this sample: the GPU guard needs a reading to act
+    me = process_memory(os.getpid()) or {}  # Result 1: the supervisor's own cost, measured apart from the client
     return {'ram_available': sample['ram_available'], 'gpu_used_mib': used,
-            'client_ws': sample['m1']['ws'] if pid else None, 'cpu_s': cpu_seconds(pid) if pid else None}
+            'client_ws': sample['m1']['ws'] if pid else None, 'client_private': sample['m1']['private'] if pid else None,
+            'supervisor_ws': me.get('ws'), 'supervisor_private': me.get('private'),
+            'cpu_s': cpu_seconds(pid) if pid else None}
 
 
 def cpu_seconds(pid):
@@ -663,8 +668,10 @@ def social_controller(runtime, chat=True):
         from inference.roles import build_role
         talker = Talker(build_role('chat'), NAME, PERSONAS[temperament(NAME)])
     from agent.deals import DealLedger, server_count
+    from agent.observed import Observed
     return SocialController(NAME, [c['name'] for c in CHARACTERS.values()], base/'social.json',
                             ignore=[observer] if observer else [], talker=talker,
+                            observed=Observed(runtime, NAME),
                             relations=Relations(base/'social.sqlite', NAME),
                             ledger=DealLedger(base/'deals.sqlite', NAME),
                             server_count=lambda item: server_count(runtime, NAME, item),
@@ -674,9 +681,21 @@ def social_controller(runtime, chat=True):
 
 class EventTail:
     """Observer events since `since`, read incrementally: each poll parses only the
-    complete lines appended after the previous one (the first poll reads the file once)."""
-    def __init__(self, path, since=0):
+    complete lines appended after the previous one (the first poll reads the file once).
+    Memory is bounded (Result 1, finding C): only the last window_s seconds stay in `events`;
+    `total` counts every event read and `dropped` those trimmed, so absolute positions survive."""
+    def __init__(self, path, since=0, window_s=None):
         self.path, self.since, self.offset, self.events, self.file = path, since, 0, [], None
+        self.window_s, self.total, self.dropped = window_s, 0, 0
+
+    @property
+    def start(self):
+        """Oldest time `events` still covers: `since` until something was trimmed."""
+        return self.events[0]['t'] if self.dropped and self.events else self.since
+
+    def after(self, position):
+        """Events read after absolute position (a count of `total`), those still kept."""
+        return self.events[max(0, position - self.dropped):]
 
     def poll(self):
         if not self.path.exists():
@@ -698,7 +717,14 @@ class EventTail:
                         continue
                     if e.get('t', 0) >= self.since:
                         self.events.append(e)
+                        self.total += 1
                 self.offset += end + 1
+        if self.window_s and self.events:
+            cut = self.events[-1]['t'] - self.window_s
+            keep = next((i for i, e in enumerate(self.events) if e['t'] >= cut), len(self.events))
+            if keep:
+                del self.events[:keep]
+                self.dropped += keep
         return self.events
 
 
@@ -831,14 +857,14 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     # Refit from the level the profile was last generated for, so a character that has
     # outgrown it is refit as soon as it is observed.
     refit_level = (load(p['effective'], None) or policy)['character']['level']['base']
-    pending, refit_log, choice, deaths_seen = None, [], FieldChoice(runtime, service), 0
+    pending, refit_log, choice, deaths_seen = None, [], FieldChoice(runtime, service), 0  # positions in tail.total
     # Field history counts from the last decision's cut, so the tail of earlier legs counts too.
     since_decision = load(p['field'], {}).get('history_until') or started
     died_since_choice, choice_facts, approach = False, None, None
     gear_tables = {k: v for k, v in build_r1_profile.load_tables().items()
                    if k in ('equipment', 'builds', 'size_fix', 'monsters', 'fields')}
     gear_loaded, gear_refit_t = last_gear_buy(p['gear']), 0
-    tail, gpu_last, gpu_t = EventTail(p['events'], started), None, -GPU_EVERY_S
+    tail, gpu_last, gpu_t = EventTail(p['events'], started, EVENTS_WINDOW_S), None, -GPU_EVERY_S
     social, social_seen, social_log = social_controller(runtime), 0, []
     meet_seen = meet_key(active_meet(runtime))
     if social:
@@ -860,8 +886,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     # R3: the social controller reacts within seconds (a peer may only pass by);
                     # it sees only new own events and may hand one say to r1_act.
                     events = tail.poll()
-                    request = social.step(events[social_seen:])
-                    social_seen = len(events)
+                    request = social.step(tail.after(social_seen))
+                    social_seen = tail.total
                     if request:
                         write_request(p['observer'], request)
                         social_log.append({'t': time.time(), **request})
@@ -880,14 +906,14 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
             if len(deaths) >= DEATHS_MAX:
                 reason = 'death_loop'; break
             samples = [e for e in events if e['type'] == 'sample' and e.get('connected')]
-            died = [e for e in events if e['type'] == 'died']
-            for d in died[deaths_seen:]:
+            died = [e for e in tail.after(deaths_seen) if e['type'] == 'died']
+            for d in died:
                 # A death marks its map as dangerous and asks for a new field decision.
                 level = (d.get('level') or {}).get('base') or refit_level
                 m1.write(p['danger'], json.dumps(build_r1_profile.record_death(load(p['danger'], {}), d.get('map'),
                                                                                level, d['t']), indent=1))
-            died_since_choice = died_since_choice or len(died) > deaths_seen
-            deaths_seen = len(died)
+            died_since_choice = died_since_choice or bool(died)
+            deaths_seen = tail.total
             why = 'death' if died_since_choice else None
             if samples:
                 s = samples[-1]
@@ -916,7 +942,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     died_since_choice, choice_facts = False, facts
                     cut = time.time()
                     try:
-                        recent = ([e for e in events if e['t'] >= since_decision] if since_decision >= started
+                        recent = ([e for e in events if e['t'] >= since_decision] if since_decision >= tail.start
                                   else read_events(p['events'], since_decision))
                         choice.start(policy, why, field_history(recent), cut)
                         since_decision = cut
@@ -993,7 +1019,9 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     pending = None
                 elif time.time() - pending[1] > RELOAD_CONFIRM_S:
                     reason = 'reload_unconfirmed'; break
-            bad = [u for u in summarize(events, lock, started)['unexpected'] if u['kind'] != 'inventory_loss']
+            # Over the kept window only; its first minute lacks context (a trade before it), already checked earlier.
+            bad = [u for u in summarize(events, lock, started)['unexpected'] if u['kind'] != 'inventory_loss'
+                   and (not tail.dropped or u['t'] >= tail.start + 60)]
             if bad:
                 reason = f'unexpected:{bad[0]["kind"]}'; break
     except KeyboardInterrupt:
@@ -1016,7 +1044,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 social.close()
             except Exception as e:  # noqa: BLE001 - the summary must still be written
                 refit_log.append({'t': time.time(), 'social_close_error': f'{type(e).__name__}: {e}'})
-    events = tail.poll()
+    tail.poll()
+    events = read_events(p['events'], started) if tail.dropped else tail.events  # the whole session, once
     out = summarize(events, lock, started)
     out['field_decisions'] = [d for d in (json.loads(l) for l in p['decisions'].read_text(encoding='utf-8').splitlines())
                               if d['t'] >= started] if p['decisions'].exists() else []
@@ -1024,11 +1053,16 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     gpu = [r['gpu_used_mib'] for r in res if r['gpu_used_mib'] is not None]
     out['refit_requests'] = refit_log
     out['social_requests'] = social_log
+    out['social_stats'] = (dict(social.stats, audience_only=social.AUDIENCE_ONLY)
+                           if social and isinstance(getattr(social, 'stats', None), dict) else None)
     out['progress'] = progress_report(runtime, started, lock, events)
     out.update({'ram_min_gib': round(ram_min / 2**30, 2), 'stop_reason': reason, 'started': started, 'ended': time.time(), 'pid': pid,
                 'resources': {'samples': len(res),
                               'cpu_pct_one_core': round(100 * (cpu[-1]['cpu_s'] - cpu[0]['cpu_s']) / (cpu[-1]['t'] - cpu[0]['t']), 2) if len(cpu) > 1 else None,
                               'client_ws_max_mib': round(max(r['client_ws'] for r in res) / 2**20) if res else None,
+                              **{f'{k}_max_mib': round(max(v) / 2**20) for k in ('client_private', 'supervisor_ws',
+                                                                                  'supervisor_private')
+                                 if (v := [r[k] for r in res if r.get(k)])},
                               'ram_available_min_gib': round(min(r['ram_available'] for r in res) / 2**30, 2) if res else None,
                               'gpu_used_mib': [min(gpu), max(gpu)] if gpu else None}})
     m1.write(summary or p['summary'], json.dumps(out, indent=1))

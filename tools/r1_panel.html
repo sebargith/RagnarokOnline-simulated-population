@@ -500,7 +500,7 @@ $('view').onclick = () => window.open(`/view?bot=${bot}`, `r1view`, 'popup,width
 async function poll() {
   const mine = gen;
   try {
-    const r = await (await fetch(`/events?bot=${bot}&offset=${offset}`)).json();
+    const r = await (await fetch(`/events?bot=${bot}&offset=${offset}&watching=${document.hidden ? 0 : 1}`)).json();
     if (mine !== gen) throw 'switched';
     if (offset >= 0 && r.offset < offset) events = [];
     offset = r.offset;

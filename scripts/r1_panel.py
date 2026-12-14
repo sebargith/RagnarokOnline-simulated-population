@@ -37,7 +37,9 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:  # run as a script: make scripts.* and agent.* importable
     sys.path.insert(0, str(ROOT))
+from agent import observed  # noqa: E402  (after the sys.path line above)
 DIRS = {'tarin': 'r1', 'nilo': 'r1-nilo', 'sela': 'r1-sela'}  # scripts/run_r1.py CHARACTERS
+NAMES = {'tarin': 'Tarin', 'nilo': 'Nilo', 'sela': 'Sela'}    # character names (CHARACTERS[...]['name'])
 FIRST_BYTES = 3 * 2**20  # first load: at most the tail of the file
 CHUNK_BYTES = 2**20      # each poll: at most this much new text
 IDLE_STOP_S, FIRST_REQUEST_S = 90, 90  # --window: stop after the window is gone
@@ -419,6 +421,8 @@ def handler(runtime, pages, labels, first_bot, seen=None, game=None):
                     self.send(json.dumps({'error': 'account file not found'}))
             elif url.path == '/game':
                 follow = query.get('follow', ['0'])[0] == '1'
+                if follow:
+                    observed.mark(runtime, NAMES[bot])
                 self.send(json.dumps(game.status(bot if follow else None, query.get('launch', ['0'])[0] == '1')
                                      if game else {'error': 'observer unavailable'}))
             elif url.path == '/live':
@@ -427,6 +431,8 @@ def handler(runtime, pages, labels, first_bot, seen=None, game=None):
                 data = field(query.get('map', [''])[0])
                 self.send(json.dumps(data)) if data else self.send_error(404)
             elif url.path == '/events':
+                if query.get('watching', ['0'])[0] == '1':  # the page is visible: the user reads this bot's chat
+                    observed.mark(runtime, NAMES[bot])
                 offset = int(query.get('offset', ['-1'])[0])
                 nxt, events = read_from(base/'observer/events.jsonl', offset)
                 self.send(json.dumps({'offset': nxt, 'events': events}))

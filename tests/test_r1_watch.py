@@ -251,6 +251,17 @@ class Reading(unittest.TestCase):
         self.append(json.dumps({'t': 30, 'type': 'b'}) + '\n')
         self.assertEqual([e['type'] for e in tail.poll()], ['a', 'b'])
 
+    def test_tail_keeps_only_a_window_and_absolute_positions(self):
+        self.append(''.join(json.dumps({'t': t, 'type': 'died' if t == 50 else 'x'}) + '\n' for t in range(0, 101, 10)))
+        tail = run_r1.EventTail(self.path, since=0, window_s=30)
+        self.assertEqual([e['t'] for e in tail.poll()], [70, 80, 90, 100])  # bounded memory
+        self.assertEqual((tail.total, tail.dropped, tail.start), (11, 7, 70))
+        seen = tail.total
+        self.append(json.dumps({'t': 110, 'type': 'died'}) + '\n')
+        tail.poll()
+        self.assertEqual([e['t'] for e in tail.after(seen)], [110])           # only what came after
+        self.assertEqual(run_r1.read_events(self.path, 0)[5]['type'], 'died')  # the file keeps everything
+
     def test_small_file_is_not_rotated(self):
         self.append(json.dumps({'t': 1, 'type': 'a'}) + '\n')
         run_r1.rotate_events(self.path)

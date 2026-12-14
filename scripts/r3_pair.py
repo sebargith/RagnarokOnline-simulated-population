@@ -460,7 +460,8 @@ def main():
                 w.kill()
             s = run_r1.load(summary, {})
             report.setdefault('bots', {})[bot] = {k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'resources', 'deaths',
-                                                                       'unexpected', 'disconnects', 'social_requests')}
+                                                                       'unexpected', 'disconnects', 'social_requests',
+                                                                       'social_stats')}
         run_r1.set_meet(runtime, None, 0)
         fixture_path.unlink(missing_ok=True)
     by_bot = {b: events_since(runtime, b, started) for b in BOTS}

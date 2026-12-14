@@ -877,6 +877,36 @@ class Audience(Base):
         self.assertFalse(c.audience('party'))                    # party chat: only party members read it
 
 
+class Observation(Base):
+    """Result 1: the hidden observer never appears in view; the panel's signal makes the user an audience."""
+    audience_only = True
+
+    def test_signal_from_the_panel_marks_only_that_bot_and_lapses(self):
+        from agent import observed
+        runtime = Path(self.tmp.name)
+        observed.mark(runtime, 'Nilo', ttl=20, clock=lambda: self.clock.t)
+        nilo = observed.Observed(runtime, 'Nilo', clock=lambda: self.clock.t)
+        tarin = observed.Observed(runtime, 'Tarin', clock=lambda: self.clock.t)
+        self.assertEqual((nilo(), tarin()), (True, False))
+        self.clock.t += 21
+        self.assertFalse(nilo())
+        observed.mark(runtime, 'Tarin', ttl=20, clock=lambda: self.clock.t)
+        self.assertEqual((nilo(), tarin()), (False, True))
+
+    def test_watched_bot_drafts_with_the_model_on_both_channels(self):
+        watching = [False]
+        self.c.close()
+        self.c = c = self.controller(talker=True)
+        c.observed = lambda: watching[0]
+        self.assertFalse(c.audience() or c.audience('party'))
+        watching[0] = True
+        self.assertTrue(c.audience() and c.audience('party'))
+        c.step([seen('Tarin', self.clock.t)])
+        c.inflight = None
+        c.step([chat('Tarin', 'How is your day?', self.clock.t)])
+        self.assertEqual(len(self.service.calls), 1)
+
+
 class Privacy(Base):
     def test_no_prompt_carries_the_other_bots_memory(self):
         nilo = self.controller(talker=True, me='Nilo')

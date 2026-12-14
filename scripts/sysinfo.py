@@ -52,3 +52,22 @@ def ram_sample(project_pids):
             kernel.CloseHandle(handle)
     return {"ram_total": memory.total, "ram_available": memory.available,
             "ram_used": memory.total - memory.available, **groups}
+
+
+def process_memory(pid):
+    """Working set and private bytes of one process (e.g. the supervisor itself), or None."""
+    kernel, psapi = ct.windll.kernel32, ct.windll.psapi
+    kernel.OpenProcess.restype = wt.HANDLE
+    kernel.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+    kernel.CloseHandle.argtypes = [wt.HANDLE]
+    psapi.GetProcessMemoryInfo.argtypes = [wt.HANDLE, ct.POINTER(ProcessMemory), wt.DWORD]
+    handle = kernel.OpenProcess(0x1000 | 0x10, False, pid)
+    if not handle:
+        return None
+    try:
+        counters = ProcessMemory(cb=ct.sizeof(ProcessMemory))
+        if not psapi.GetProcessMemoryInfo(handle, ct.byref(counters), ct.sizeof(counters)):
+            return None
+        return {"ws": counters.ws, "private": counters.private}
+    finally:
+        kernel.CloseHandle(handle)

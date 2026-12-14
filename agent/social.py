@@ -48,7 +48,8 @@ and hands at most one request at a time to r1_act.
 - Humans and the graphical observer are never addressed or answered.
 - Audience (scale plan, docs/research/SCALE_PLAN.md): the chat model drafts a reply only when someone could read it:
   a non-bot character in view for a public line (a human player or the graphical observer), or a non-bot member
-  online in the party for a party line. Otherwise bots still talk, with one short fixed reply chosen from the line
+  online in the party for a party line, or the user watching this bot (agent/observed.py: the panel shows its
+  chat, and the hidden observer is never in view). Otherwise bots still talk, with one short fixed reply chosen from the line
   it answers (QUIET), and that conversation closes after two lines; relations, groups, plans and trades are the same.
 """
 import json
@@ -156,9 +157,11 @@ def party_name(leader):
 class SocialController:
     AUDIENCE_ONLY = True  # False: the model drafts every reply, read or not (R3-R5 behaviour, demos and old tests)
 
-    def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None,
+    def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None, observed=None,
                  ledger=None, server_count=None, fixture=None, field_ids=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
+        self.observed = observed  # () -> the user is watching this bot now (agent/observed.py)
+        self.stats = {'drafts': 0, 'drafts_observed': 0, 'quiet': 0}  # model requests vs fixed replies (Result 1)
         self.fixture = fixture or {}  # declared test adjustments (r3_pair), never game facts
         self.ledger, self.server_count = ledger, server_count  # deals: own journal and own saved-count reader
         self.field_ids = field_ids  # sample -> own validated field options (ids), for shared plans
@@ -247,7 +250,10 @@ class SocialController:
 
     def audience(self, channel='public'):
         """Someone who could read a line on this channel: a non-bot character in view (public), or a non-bot
-        member online in the party (party)."""
+        member online in the party (party); or the user watching this bot (panel or hidden observer), who reads
+        both channels."""
+        if self.observed and self.observed():
+            return True
         if channel == 'party':
             return any(n not in self.peers and n != self.me for n in (self.party or {}).get('online') or ())
         return any(n not in self.peers and n != self.me for n in self.present)
@@ -729,7 +735,11 @@ class SocialController:
                         if text is None:
                             self._close(peer)
                             continue
+                        self.stats['quiet'] += 1
                         return self._say('say', peer, text, now, channel)
+                    self.stats['drafts'] += 1
+                    if self.observed and self.observed():
+                        self.stats['drafts_observed'] += 1
                     relation = self.relations.summary(peer) if self.relations else {}
                     try:
                         self.talker.request(peer, self.facts(), relation, c['lines'], last=c['turns'] + 1 >= MAX_TURNS)
