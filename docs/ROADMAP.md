@@ -55,8 +55,16 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 
 ## Después
 
-Plan de jugabilidad propuesto (P1 habilidades en combate → P2 Kafra → P3 más clases → P4 roles en grupo → P5
-mazmorras → P6 cartas y refinado → P7 mercado → P8 segunda clase y gremio): [RO_GAMEPLAY_DESIGN](research/RO_GAMEPLAY_DESIGN.md).
+**Siguiente (plan adoptado el 2026-12-14, pendiente de OK para empezar):**
+1. validar y medir (señal de observación, memoria acotada del supervisor, RAM por proceso);
+2. habilidades en combate;
+3. Acolyte y Archer y el generador de personajes;
+4. flota de 5 bots;
+5. comunidad cooperativa.
+
+Evaluación de la revisión externa y aceptación de cada paso:
+[EXTERNAL_REVIEW-2026-12-14](research/EXTERNAL_REVIEW-2026-12-14.md).
+Visión de jugabilidad completa (P1–P8): [RO_GAMEPLAY_DESIGN](research/RO_GAMEPLAY_DESIGN.md).
 Escala a muchos bots en esta máquina (límites medidos, niveles de detalle del LLM, población por turnos, escalones
 5 → 10 → 20–30): [SCALE_PLAN](research/SCALE_PLAN.md).
 

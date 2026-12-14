@@ -122,10 +122,12 @@ La memoria de relaciones ya persiste entre sesiones, así que reencontrarse tien
 ### 5.5 Grupos como unidad social
 
 - **Grupo de chat:** se mantiene el grupo de 3–4 con turnos de R5. Una conversación por grupo a la vez.
-- **Chat público:** el mismo sistema de turnos, por mapa. Solo habla quien tiene el turno o quien es nombrado;
-  los demás «oyen» y lo recuerdan.
-- **Mapas:** la ocupación observada entra en la puntuación del campo, con una penalización por cada bot de otro
-  grupo ya presente. Los grupos se reparten solos, como hacen los jugadores.
+- **Chat público:** turnos **por cercanía y conversación**, no por mapa: responde quien es nombrado; ante una
+  pregunta abierta, una demora variable, y los demás callan si otro ya respondió. Dos parejas lejanas pueden
+  hablar a la vez. (Corregido el 2026-12-14 tras la revisión externa.)
+- **Mapas:** cada bot penaliza los campos congestionados según **lo que él mismo ha visto** (jugadores vistos,
+  tiempo entre objetivos, intentos fallidos), sin tabla global de ocupación, para respetar el aislamiento.
+  Antes, probar `checkMonsterCleanness` de OpenKore. (Corregido el 2026-12-14.)
 
 ### 5.6 Un proceso para muchos bots (cuando haga falta)
 
@@ -217,3 +219,6 @@ Si un umbral no se cumple, se registra y se ajusta el diseño, no el umbral.
   más supervisor (~170 MB, ~0,1 núcleo), así que el límite práctico pasa a ser la RAM: **~45 bots conectados
   con 9 GB libres**, más cerrando aplicaciones. Pendiente de medir en el escalón de 5 y 10 bots.
 - **Tests:** 293 OK. Sin verificar en vivo todavía.
+- **Fallo conocido:** el observador gráfico oculto (@hide) no llega a `r1_social`, así que no cuenta como
+  público. Se corrige con una señal de observación desde el panel (Resultado 1 de
+  [EXTERNAL_REVIEW-2026-12-14](EXTERNAL_REVIEW-2026-12-14.md)), que también fija el plan siguiente.

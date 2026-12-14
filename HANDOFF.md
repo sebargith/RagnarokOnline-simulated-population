@@ -44,7 +44,9 @@ runtime/r5/secrets.json, no mostrar), turnos en el chat de grupo, líder Nilo. S
 estancia mínima en campo para novatos, más bots).
 Escala (2026-12-14, docs/research/SCALE_PLAN.md §8–9): LLM de chat solo con público (humano u observador a la vista);
 campo determinista sin Groq (--field-llm para el planner); anti-DDoS local desactivado en conf/import/packet_conf.txt
-(aplica al reiniciar rAthena). Siguiente: escalón de 5 bots (lanzador de flota, personajes nuevos).
+(aplica al reiniciar rAthena). Revisión externa evaluada: docs/research/EXTERNAL_REVIEW-2026-12-14.md (5 hallazgos
+verificados: observador oculto no cuenta como público, líder global con MAX_PARTY 12, EventTail acumula eventos,
+el Job Changer ya ofrece 6 clases, docs desactualizadas). Siguiente: Resultado 1 (validar y medir), pendiente de OK.
 Ahora no hay grupo; los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.

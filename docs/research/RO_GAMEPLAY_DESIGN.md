@@ -191,6 +191,12 @@ Es lo que más abre la comunidad: roles, apoyo y grupos distintos.
 
 ## 7. Siguiente paso propuesto
 
-**P1 (habilidades en combate)** como siguiente resultado. Es pequeño, mide su efecto con un A/B de 30 min y
-beneficia ya a los tres bots. Después, P2 y P3 (Acolyte) en este orden, porque juntos habilitan P4, que es el
-salto de «tres bots que cazan cerca» a «un grupo con roles».
+**Sustituido el 2026-12-14** por el plan adoptado tras la revisión externa
+([EXTERNAL_REVIEW-2026-12-14](EXTERNAL_REVIEW-2026-12-14.md)):
+1. validar y medir;
+2. habilidades en combate (P1);
+3. Acolyte y Archer con el Job Changer existente (P3) y el generador de personajes;
+4. flota de 5 bots;
+5. cooperación (P4).
+
+La Kafra (P2) pasa detrás de la cooperación.
