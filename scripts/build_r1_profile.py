@@ -22,7 +22,7 @@ from agent import build_policy, gear_plan, hunting
 RATHENA = ROOT.parent/'vendor/rathena'
 OPENKORE = ROOT.parent/'vendor/openkore'
 SUPPLY_MAPS = {'prontera', 'prt_in'}
-JOB_SKILL_PREFIX = {'Novice': 'NV_', 'Swordman': 'SM_'}
+JOB_SKILL_PREFIX = {'Novice': 'NV_', 'Swordman': 'SM_', 'Archer': 'AC_', 'Acolyte': 'AL_'}
 TRANSPORT_WEIGHTS = {'NPC', 'COMMAND', 'AIRSHIP'}
 # Unconditional profile settings (not decisions): OpenKore must not trade on its own, gather others' loot or sit idle like a bot, nor
 # record portals into the pinned tables (portalRecord rewrites portals.txt). partyAuto 0 leaves an
@@ -208,9 +208,24 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
             if handle not in skill_handles(policy):
                 mapping.setdefault(rid, []).append(f'{handle} not learned')
                 continue
-            blocks.append(('attackSkillSlot', handle, {'sp': f'> {req["sp_above_pct"]}%', 'dist': '1', 'maxDist': '1',
+            dist = str(do.get('dist', 1))
+            blocks.append(('attackSkillSlot', handle, {'sp': f'> {req["sp_above_pct"]}%', 'dist': dist, 'maxDist': dist,
                                                        'maxAttempts': str(do.get('max_attempts', 3))}))
             mapping.setdefault(rid, []).append(f'attackSkillSlot {handle}')
+        elif 'self_skill' in do:
+            # Own heal or buff (OpenKore useSelf_skill), learned skills only: heal below an HP share,
+            # buff while its status is missing; never below the SP share.
+            handle = do['self_skill']
+            if handle not in skill_handles(policy):
+                mapping.setdefault(rid, []).append(f'{handle} not learned')
+                continue
+            keys = {'sp': f'> {req.get("sp_above_pct", 0)}%', 'timeout': '3', 'notWhileSitting': '1'}
+            if rule['on'] == 'hp_below':
+                keys['hp'] = f'< {rule["value"]}%'
+            if do.get('status'):
+                keys['whenStatusInactive'] = do['status']
+            blocks.append(('useSelf_skill', handle, keys))
+            mapping.setdefault(rid, []).append(f'useSelf_skill {handle}')
         elif 'sit_until_sp' in do:
             # Rest also by SP: a rest (for HP, or for SP below the lower share) lasts until both are refilled.
             emit(rule, sitAuto_sp_lower=str(rule.get('value', 0)), sitAuto_sp_upper=str(do['sit_until_sp']))
@@ -372,15 +387,16 @@ def field_options(policy, tables, danger=None, current=None, history=None):
 
 
 def skill_handles(policy):
-    """Skills of the policy's use_skill rules the character has learned (observed facts), in rule order."""
+    """Skills of the policy's use_skill/self_skill rules the character has learned (observed facts), in rule order."""
     learned = policy['character'].get('skills') or {}
-    return [r['do']['use_skill'] for r in policy['rules'] if 'use_skill' in r['do'] and learned.get(r['do']['use_skill'], 0) > 0]
+    used = [r['do'].get('use_skill') or r['do'].get('self_skill') for r in policy['rules']]
+    return [h for h in used if h and learned.get(h, 0) > 0]
 
 
 def render(result, template):
     """Profile files as text. template: the agent config.txt text the live profiles start from."""
     text = template
-    for name in ('useSelf_item', 'buyAuto', 'equipAuto', 'attackSkillSlot'):  # drop the empty template blocks
+    for name in ('useSelf_item', 'buyAuto', 'equipAuto', 'attackSkillSlot', 'useSelf_skill'):  # drop the empty template blocks
         text = re.sub(rf'(?m)^{name} {{\n(?:.*\n)*?}}\n', '', text, count=1)
     for key, value in result['config'].items():
         line = f'{key} {value}'

@@ -59,11 +59,16 @@ CHARACTERS = {
              'secrets': 'p5/secrets.json', 'policy': 'config/r1-policy-nilo.json', 'same_account': ['p5/processes.json']},
     'sela': {'name': 'Sela', 'userid': 'r5novice', 'port': 8774, 'client': 'r1-sela', 'dir': 'r1-sela',
              'secrets': 'r5/secrets.json', 'policy': 'config/r1-policy-sela.json', 'same_account': []},  # R5
+    # Result 3 test characters (scripts/create_test_character.py): first classes created at a useful level.
+    'lia': {'name': 'Lia', 'userid': 'r6acolyte', 'port': 8775, 'client': 'r1-lia', 'dir': 'r1-lia',
+            'secrets': 'r6-lia/secrets.json', 'policy': 'config/r1-policy-lia.json', 'same_account': []},
+    'bram': {'name': 'Bram', 'userid': 'r6archer', 'port': 8776, 'client': 'r1-bram', 'dir': 'r1-bram',
+             'secrets': 'r6-bram/secrets.json', 'policy': 'config/r1-policy-bram.json', 'same_account': []},
 }
 WHO = 'tarin'
 NAME, USERID, PORT, CLIENT = 'Tarin', 'p1solo', 8772, 'r1-tarin'
 PLUGINS = 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_live,raiseStat,raiseSkill'
-JOBS = {0: 'Novice', 1: 'Swordman'}  # OpenKore jobID -> classes the generator knows skill prefixes for
+JOBS = {0: 'Novice', 1: 'Swordman', 3: 'Archer', 4: 'Acolyte'}  # OpenKore jobID -> classes the generator knows skill prefixes for
 RELOAD_CONFIRM_S = 60
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}
 DEAL_ZENY_MAX = 1000  # r1_act.pl ZENY_MAX: the most a trade may carry

@@ -12,16 +12,16 @@
     "novice-acolyte": {
       "target_class": "Acolyte",
       "gear": {"weapon_types": ["Mace"], "shield": true},
-      "summary": "Novice melee progression toward Acolyte; support skills are not automated.",
-      "stats": [["str", 20], ["dex", 10], ["vit", 15], ["int", 20]],
-      "skills": [["NV_BASIC", 9]]
+      "summary": "Battle support: Heal and self buffs (Blessing, Increase AGI); STR/INT/VIT/DEX.",
+      "stats": [["str", 20], ["int", 20], ["vit", 15], ["dex", 15], ["str", 35], ["int", 40], ["vit", 30], ["dex", 30]],
+      "skills": [["NV_BASIC", 9], ["AL_HEAL", 3], ["AL_DP", 5], ["AL_BLESSING", 5], ["AL_INCAGI", 3], ["AL_HEAL", 5], ["AL_BLESSING", 10], ["AL_INCAGI", 10], ["AL_HEAL", 10], ["AL_CURE", 1], ["AL_DP", 10]]
     },
     "novice-archer": {
       "target_class": "Archer",
       "gear": {"weapon_types": ["Dagger", "Bow"], "shield": false},
       "summary": "Ranged: DEX for damage and hit, AGI for attack speed and flee.",
-      "stats": [["dex", 25], ["agi", 15], ["dex", 45], ["agi", 30], ["vit", 10], ["dex", 70], ["agi", 50]],
-      "skills": [["NV_BASIC", 9], ["AC_OWL", 10], ["AC_VULTURE", 10], ["AC_DOUBLE", 10], ["AC_CONCENTRATION", 10], ["AC_SHOWER", 10]]
+      "stats": [["dex", 25], ["agi", 15], ["vit", 10], ["dex", 45], ["agi", 30], ["dex", 70], ["agi", 50]],
+      "skills": [["NV_BASIC", 9], ["AC_DOUBLE", 5], ["AC_OWL", 10], ["AC_DOUBLE", 10], ["AC_VULTURE", 10], ["AC_CONCENTRATION", 10], ["AC_SHOWER", 10]]
     },
     "novice-thief": {
       "target_class": "Thief",

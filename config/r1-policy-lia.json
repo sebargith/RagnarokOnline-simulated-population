@@ -1,0 +1,327 @@
+{
+  "version": 1,
+  "note": "Test character Lia (scripts/create_test_character.py)",
+  "identity": "Lia",
+  "character": {
+    "source": "scripts/create_test_character.py (until the first observer sample)",
+    "job": "Acolyte",
+    "level": {
+      "base": 25,
+      "job": 20
+    },
+    "stats": {
+      "str": 23,
+      "agi": 1,
+      "vit": 15,
+      "int": 20,
+      "dex": 15,
+      "luk": 1
+    },
+    "hp_max": 340,
+    "equipped": [
+      1501,
+      2101,
+      2301
+    ],
+    "zeny": 3000,
+    "inventory": {
+      "1501": 1,
+      "2101": 1,
+      "2301": 1,
+      "512": 40,
+      "601": 3
+    },
+    "skills": {
+      "NV_BASIC": 9,
+      "AL_HEAL": 5,
+      "AL_DP": 5,
+      "AL_BLESSING": 6,
+      "AL_INCAGI": 3
+    }
+  },
+  "rules": [
+    {
+      "id": "hunt_field",
+      "on": "always",
+      "do": {
+        "hunt": {
+          "field": "prt_fild06"
+        }
+      }
+    },
+    {
+      "id": "attack_viable",
+      "on": "monster_seen",
+      "requires": {
+        "assess": "viable",
+        "base_exp_at_least": 1
+      },
+      "do": {
+        "attack": "always"
+      }
+    },
+    {
+      "id": "spare_unviable",
+      "on": "monster_seen",
+      "requires": {
+        "assess": "not_viable"
+      },
+      "do": {
+        "attack": "only_if_attacked"
+      }
+    },
+    {
+      "id": "leave_strong_aggressor",
+      "on": "attacked_by",
+      "requires": {
+        "assess": "not_viable",
+        "aggressive": true,
+        "items": [
+          "Fly Wing"
+        ]
+      },
+      "do": {
+        "teleport": true
+      }
+    },
+    {
+      "id": "leave_boss_or_summoner",
+      "on": "monster_near",
+      "value": 10,
+      "requires": {
+        "threat": [
+          "boss",
+          "summoner"
+        ],
+        "items": [
+          "Fly Wing"
+        ]
+      },
+      "do": {
+        "teleport": true
+      }
+    },
+    {
+      "id": "avoid_hostile_maps",
+      "on": "route",
+      "requires": {
+        "field_has": [
+          "boss",
+          "summoner",
+          "rare_threat"
+        ]
+      },
+      "do": {
+        "avoid_map": 10000
+      }
+    },
+    {
+      "id": "free_portals_only",
+      "on": "route",
+      "do": {
+        "warp_fee_max": 0,
+        "avoid_transport": [
+          "NPC",
+          "COMMAND",
+          "AIRSHIP"
+        ]
+      }
+    },
+    {
+      "id": "rest",
+      "on": "hp_below",
+      "value": 45,
+      "do": {
+        "sit_until_hp": 90
+      }
+    },
+    {
+      "id": "rest_sp",
+      "on": "sp_below",
+      "value": 0,
+      "do": {
+        "sit_until_sp": 50
+      },
+      "note": "R2: no rest for SP alone (value 0); a rest for HP lasts until SP is also at 50%"
+    },
+    {
+      "id": "self_heal",
+      "on": "hp_below",
+      "value": 60,
+      "requires": {
+        "sp_above_pct": 10
+      },
+      "do": {
+        "self_skill": "AL_HEAL"
+      }
+    },
+    {
+      "id": "buff_blessing",
+      "on": "status_missing",
+      "requires": {
+        "sp_above_pct": 40
+      },
+      "do": {
+        "self_skill": "AL_BLESSING",
+        "status": "EFST_BLESSING"
+      }
+    },
+    {
+      "id": "buff_agi",
+      "on": "status_missing",
+      "requires": {
+        "sp_above_pct": 40
+      },
+      "do": {
+        "self_skill": "AL_INCAGI",
+        "status": "EFST_INC_AGI"
+      }
+    },
+    {
+      "id": "heal",
+      "on": "hp_below",
+      "value": 35,
+      "do": {
+        "use_item": [
+          512,
+          507
+        ]
+      }
+    },
+    {
+      "id": "sell_loot",
+      "on": "weight_above",
+      "value": 30,
+      "do": {
+        "sell_at": "Fruit Gardener#prt",
+        "keep": [
+          507,
+          512,
+          601,
+          602
+        ]
+      }
+    },
+    {
+      "id": "buy_apples",
+      "on": "item_below",
+      "requires": {
+        "zeny_at_least": 150
+      },
+      "do": {
+        "buy": {
+          "item": 512,
+          "name": "Apple",
+          "at": "Fruit Gardener#prt",
+          "min": 2,
+          "max": 10
+        }
+      }
+    },
+    {
+      "id": "buy_fly_wings",
+      "on": "item_below",
+      "requires": {
+        "zeny_at_least": 300
+      },
+      "do": {
+        "buy": {
+          "item": 601,
+          "name": "Fly Wing",
+          "at": "Tool Dealer#prt1",
+          "min": 0,
+          "max": 3
+        }
+      }
+    },
+    {
+      "id": "upgrade_gear",
+      "on": "refit",
+      "do": {
+        "upgrade_gear": {
+          "build": "novice-acolyte",
+          "shops": [
+            "Weapon Dealer#prt",
+            "Armor Dealer#prt"
+          ],
+          "reserve_zeny": 1000
+        }
+      },
+      "note": "agent/gear_plan.py: best owned gear per slot and one NPC purchase within the reserve (docs/PROGRESSION_ECONOMY.md E2)"
+    },
+    {
+      "id": "raise_build",
+      "on": "points_free",
+      "do": {
+        "raise_build": "novice-acolyte"
+      }
+    },
+    {
+      "id": "leave_low_hp",
+      "on": "hp_below",
+      "value": 25,
+      "requires": {
+        "items": [
+          "Fly Wing"
+        ]
+      },
+      "do": {
+        "teleport": true
+      }
+    },
+    {
+      "id": "leave_pack",
+      "on": "aggressives_at_least",
+      "value": 3,
+      "requires": {
+        "items": [
+          "Fly Wing"
+        ]
+      },
+      "do": {
+        "teleport": true
+      }
+    },
+    {
+      "id": "leave_pack_in_field",
+      "on": "aggressives_at_least_in_field",
+      "value": 5,
+      "requires": {
+        "items": [
+          "Fly Wing"
+        ]
+      },
+      "do": {
+        "teleport": true
+      }
+    },
+    {
+      "id": "leave_pack_no_wings",
+      "on": "aggressives_at_least",
+      "requires": {
+        "no_items": [
+          "Fly Wing"
+        ]
+      },
+      "do": {
+        "move_away": true
+      },
+      "note": "same thresholds as leave_low_hp and leave_pack/leave_pack_in_field, when no Fly Wing"
+    },
+    {
+      "id": "respawn",
+      "on": "died",
+      "do": {
+        "respawn": true,
+        "return_to_field": true
+      }
+    },
+    {
+      "id": "refit_on_level",
+      "on": "level_up",
+      "do": {
+        "regenerate_profile": true
+      }
+    }
+  ]
+}

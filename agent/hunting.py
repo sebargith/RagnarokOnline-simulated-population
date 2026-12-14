@@ -50,7 +50,10 @@ def temperament(identity):
 def profile(snap, equipment):
     """Own observed strength: status ATK + weapon ATK, worn DEF, VIT soft DEF, HP and level."""
     stats = {k: v['value'] for k, v in snap['progress']['stats'].items()}
-    atk, defense = stats['str'] + (stats['str'] // 10) ** 2 + stats['dex'] // 5 + stats['luk'] // 5, 0
+    ranged = any(item['equipped'] and (equipment.get(str(item['name_id'])) or {}).get('subtype') == 'Bow'
+                 for item in snap['inventory'])
+    main, other = ('dex', 'str') if ranged else ('str', 'dex')  # pre-Renewal status ATK: bows scale with DEX
+    atk, defense = stats[main] + (stats[main] // 10) ** 2 + stats[other] // 5 + stats['luk'] // 5, 0
     for item in snap['inventory']:
         entry = item['equipped'] and equipment.get(str(item['name_id']))
         if entry:

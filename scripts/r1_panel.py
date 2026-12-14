@@ -38,8 +38,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:  # run as a script: make scripts.* and agent.* importable
     sys.path.insert(0, str(ROOT))
 from agent import observed  # noqa: E402  (after the sys.path line above)
-DIRS = {'tarin': 'r1', 'nilo': 'r1-nilo', 'sela': 'r1-sela'}  # scripts/run_r1.py CHARACTERS
-NAMES = {'tarin': 'Tarin', 'nilo': 'Nilo', 'sela': 'Sela'}    # character names (CHARACTERS[...]['name'])
+DIRS = {'tarin': 'r1', 'nilo': 'r1-nilo', 'sela': 'r1-sela', 'lia': 'r1-lia', 'bram': 'r1-bram'}  # scripts/run_r1.py CHARACTERS
+NAMES = {'tarin': 'Tarin', 'nilo': 'Nilo', 'sela': 'Sela', 'lia': 'Lia', 'bram': 'Bram'}    # character names (CHARACTERS[...]['name'])
 FIRST_BYTES = 3 * 2**20  # first load: at most the tail of the file
 CHUNK_BYTES = 2**20      # each poll: at most this much new text
 IDLE_STOP_S, FIRST_REQUEST_S = 90, 90  # --window: stop after the window is gone
