@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zlib
 import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +76,19 @@ GEAR_REFIT_S = 120  # at most one gear-only refit per this many seconds
 # A level-up within this long of arriving on a field that is still a validated (not dangerous) option keeps it,
 # without asking the planner: a novice levels every few minutes and moving each time cost 20 % of the time (R5).
 MIN_STAY_S = 1200
+KEEP_SHARE = .9    # without the planner: keep the current field while it scores at least this share of the best
+SPREAD_SHARE = .95 # else pick among options this close to the best, by identity, so bots spread over maps
+
+
+def local_field(options, current, who, level):
+    """Deterministic field choice (scale plan: no model call): options are scored and sorted best first."""
+    best = options[0]['score']
+    score = {o['field_id']: o['score'] for o in options}
+    if current in score and score[current] >= KEEP_SHARE * best:
+        return current, f'kept: {score[current]} of best {best}'
+    near = [o['field_id'] for o in options if o['score'] >= SPREAD_SHARE * best]
+    pick = near[zlib.crc32(f'{who}|{level}'.encode()) % len(near)]
+    return pick, f'best scores {near}, picked by identity'
 GPU_EVERY_S = 60  # nvidia-smi costs ~70 ms: the GPU guard reads it once a minute
 ROTATE_BYTES = 16 * 2**20  # start: a larger events.jsonl is moved aside first
 
@@ -299,7 +313,7 @@ class FieldChoice:
         if q.get('stay'):
             result = {'status': 'kept', 'reason': 'min_stay'}
         else:
-            result = self.planner.poll() if self.planner else {'status': 'kept', 'reason': 'no_planner'}
+            result = self.planner.poll() if self.planner else {'status': 'local', 'reason': 'no_planner'}
         if result is None:
             return None
         self.pending = None
@@ -310,6 +324,9 @@ class FieldChoice:
         elif q.get('stay'):
             field, decision = q['current'], 'min_stay'
             reason = f"arrived {round(time.time() - q['since'])} s ago (< {MIN_STAY_S} s) and still a validated option"
+        elif result['status'] == 'local':
+            field, reason = local_field(q['options'], q['current'], NAME, (q['facts'].get('level') or {}).get('base'))
+            decision = 'local'
         elif result['status'] == 'proposed' and result['proposal']['field_id'] in ids:
             field, decision, reason = result['proposal']['field_id'], 'planner', result['proposal']['reason']
         else:
@@ -1096,11 +1113,14 @@ def main():
     parser.add_argument('--summary', type=Path, help='summary path (default <character dir>/summary.json)')
     parser.add_argument('--ram-min-gib', type=float, default=RAM_MIN / 2**30,
                         help='stop below this free RAM (default 2; the user may lower it)')
-    parser.add_argument('--no-inference', action='store_true', help='field decisions without the planner')
+    parser.add_argument('--no-inference', action='store_true', help='field decisions without the planner (the default)')
+    parser.add_argument('--field-llm', action='store_true',
+                        help='ask the cloud planner for field decisions (off by default: scale plan, local choice)')
     parser.add_argument('--out', type=Path, help='campaign: summaries directory')
     args = parser.parse_args()
     use(args.character)
-    service = None if args.no_inference or args.command not in ('prepare', 'watch', 'campaign', 'class-refit') \
+    service = None if args.no_inference or not args.field_llm \
+        or args.command not in ('prepare', 'watch', 'campaign', 'class-refit') \
         else planner_service()
     try:
         run(args, service)

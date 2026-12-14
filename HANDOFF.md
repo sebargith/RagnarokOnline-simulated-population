@@ -41,6 +41,9 @@ venta 3 Red Herb por 42 z, conciliada). Chat de grupo hecho
 (docs/R4_SHARED_PLANS.md). R5 trío hecho (docs/R5_THREE_AGENTS.md): Sela (r5novice, runtime/r1-sela, 8774; contraseña en
 runtime/r5/secrets.json, no mostrar), turnos en el chat de grupo, líder Nilo. Siguiente: elegir con el usuario (prueba ≥ 4 h,
 estancia mínima en campo para novatos, más bots).
+Escala (2026-12-14, docs/research/SCALE_PLAN.md §8–9): LLM de chat solo con público (humano u observador a la vista);
+campo determinista sin Groq (--field-llm para el planner); anti-DDoS local desactivado en conf/import/packet_conf.txt
+(aplica al reiniciar rAthena). Siguiente: escalón de 5 bots (lanzador de flota, personajes nuevos).
 Ahora no hay grupo; los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.

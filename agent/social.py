@@ -46,11 +46,16 @@ and hands at most one request at a time to r1_act.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
   public lines only when the peer is close enough to hear (r1_act 'near'), retried for RETRY_WINDOW_S.
 - Humans and the graphical observer are never addressed or answered.
+- Audience (scale plan, docs/research/SCALE_PLAN.md): the chat model drafts a reply only when someone could read it:
+  a non-bot character in view for a public line (a human player or the graphical observer), or a non-bot member
+  online in the party for a party line. Otherwise bots still talk, with one short fixed reply chosen from the line
+  it answers (QUIET), and that conversation closes after two lines; relations, groups, plans and trades are the same.
 """
 import json
 import math
 import re
 import time
+import zlib
 from pathlib import Path
 
 from agent.conversation import TEXT_MAX
@@ -101,6 +106,17 @@ CHECKIN = 'How is the hunt going?'
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}  # run_r1.SUPPLY_AI
 
 
+# Replies without an audience: no model, by the line they answer; picked per bot, peer and line.
+QUIET = [
+    (re.compile(r'^Base level \d+ now\.$'), ['Congrats, {peer}!', 'Nice, well done!', 'Grats! Keep it up.']),
+    (re.compile(r'^Back on my feet\.$'), ["Glad you're okay.", 'Careful out there, {peer}.']),
+    (re.compile(r'^Back from town, restocked\.$'), ['Welcome back!', 'Good, see you out there.']),
+    (re.compile(r'^How is the hunt going\?$'), ['Going well, thanks.', 'Slow but steady.']),
+    (re.compile(r'^(hi|hey|hello)\b', re.I), ['Hi {peer}!', 'Hey {peer}, good hunting!']),
+    (re.compile(r''), ['Sounds good.', 'Got it, {peer}.', 'Ha, true.']),
+]
+
+
 PLAN_COOLDOWN_S = 30 * 60
 PLAN_OFFLINE_S = 10 * 60
 PROPOSE = "I'm moving to {field}. Hunt there with me?"
@@ -138,6 +154,8 @@ def party_name(leader):
 
 
 class SocialController:
+    AUDIENCE_ONLY = True  # False: the model drafts every reply, read or not (R3-R5 behaviour, demos and old tests)
+
     def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None,
                  ledger=None, server_count=None, fixture=None, field_ids=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
@@ -226,6 +244,24 @@ class SocialController:
             c['closed'], c['due'] = self.clock(), None
             if c['turns'] >= 2:
                 self._bump(peer, 'conversations')
+
+    def audience(self, channel='public'):
+        """Someone who could read a line on this channel: a non-bot character in view (public), or a non-bot
+        member online in the party (party)."""
+        if channel == 'party':
+            return any(n not in self.peers and n != self.me for n in (self.party or {}).get('online') or ())
+        return any(n not in self.peers and n != self.me for n in self.present)
+
+    def quiet_reply(self, peer, c):
+        """A short fixed answer to the last line of a conversation nobody else reads; None once it had one."""
+        if c['turns'] >= 2 or not c['lines']:
+            return None
+        last = c['lines'][-1]['text'].strip()
+        for pattern, options in QUIET:
+            if pattern.search(last):
+                pick = zlib.crc32(f'{self.me}|{peer}|{last}'.encode()) % len(options)
+                return options[pick].format(peer=peer)
+        return None
 
     def open_conversation(self, peer):
         c = self.conv.get(peer)
@@ -680,13 +716,20 @@ class SocialController:
                 return self._say('say', drafted['peer'], drafted['text'], now, c.get('channel', 'public'))
         if capped or not self._fit():
             return None
-        # 3. A line to answer: ask the model for a draft (sent on a later step).
-        if self.talker and not self.talker.busy():
-            for peer, c in self.conv.items():
+        # 3. A line to answer: with an audience, ask the model for a draft (sent on a later step); else a quiet reply.
+        if (self.talker or self.AUDIENCE_ONLY) and not (self.talker and self.talker.busy()):
+            for peer, c in list(self.conv.items()):
                 if c['closed'] is None and c['due'] is not None:
                     due, c['due'] = c['due'], None
                     if now - due > STALE_S or peer in self.ignore:
                         continue
+                    channel = c.get('channel', 'public')
+                    if not (self.talker and (self.audience(channel) or not self.AUDIENCE_ONLY)):
+                        text = self.quiet_reply(peer, c)
+                        if text is None:
+                            self._close(peer)
+                            continue
+                        return self._say('say', peer, text, now, channel)
                     relation = self.relations.summary(peer) if self.relations else {}
                     try:
                         self.talker.request(peer, self.facts(), relation, c['lines'], last=c['turns'] + 1 >= MAX_TURNS)

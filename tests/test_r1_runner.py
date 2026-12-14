@@ -213,7 +213,16 @@ class FieldDecision(unittest.TestCase):
         p['danger'].write_text(json.dumps({'prt_fild06': {'deaths': 1, 'level': 9, 't': 0}}))
         d = run_r1.FieldChoice(self.runtime).decide(self.policy, 'death')
         self.assertNotEqual(d['field_id'], 'prt_fild06')
-        self.assertEqual(d['field_id'], d['options'][0][0])  # best score
+        best = d['options'][0][1]
+        self.assertIn(d['field_id'], [f for f, sc in d['options'] if sc >= run_r1.SPREAD_SHARE * best])  # near the best
+        self.assertEqual(d['decision'], 'local')
+
+    def test_local_choice_keeps_a_good_current_field_and_spreads_bots_over_equal_ones(self):
+        opts = [{'field_id': f, 'score': sc} for f, sc in (('a', 1.0), ('b', .97), ('c', .96), ('d', .5))]
+        self.assertEqual(run_r1.local_field(opts, 'c', 'Nilo', 10)[0], 'c')     # within 90 % of the best: stay
+        self.assertIn(run_r1.local_field(opts, 'd', 'Nilo', 10)[0], 'abc')     # far below: move near the best
+        picks = {run_r1.local_field(opts, None, who, 10)[0] for who in ('Nilo', 'Tarin', 'Sela', 'Aldo', 'Bea', 'Cid')}
+        self.assertGreater(len(picks), 1)                                       # not every bot on the same map
 
     def test_field_history_and_reloaded_fields_count_as_hunting(self):
         events = [sample(0), {'t': 1, 'type': 'kill'}, sample(5), sample(10, map='prt_fild08'),

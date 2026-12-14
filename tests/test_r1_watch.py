@@ -346,4 +346,4 @@ class SharedPlan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(run_r1, 'paths', lambda rt: {'field': Path(d)/'field.json', 'decisions': Path(d)/'d.jsonl'}):
             out = choice.poll()   # no longer a validated option (e.g. a death there): decide alone
-        self.assertEqual((out['field_id'], out['decision']), ('prt_fild08', 'local_fallback'))
+        self.assertEqual((out['field_id'], out['decision']), ('prt_fild08', 'local'))

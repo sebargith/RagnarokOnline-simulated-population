@@ -43,8 +43,11 @@ class FakeService:
 
 class Base(unittest.TestCase):
     me = 'Nilo'
+    audience_only = False  # R3-R5 tests: the model drafts every reply; class Audience tests the default
 
     def setUp(self):
+        SocialController.AUDIENCE_ONLY = self.audience_only
+        self.addCleanup(setattr, SocialController, 'AUDIENCE_ONLY', True)
         self.tmp = tempfile.TemporaryDirectory()
         self.clock = Clock()
         self.service = FakeService()
@@ -843,6 +846,35 @@ class Gift(Base):
             self.assertFalse(ledger.blocked())
         finally:
             ledger.close()
+
+
+class Audience(Base):
+    """Scale plan: the model drafts only when a non-bot could read the line; otherwise a quiet fixed reply."""
+    audience_only = True
+
+    def test_without_audience_a_line_gets_one_quiet_reply_and_the_conversation_ends(self):
+        self.c.close()
+        self.c = c = self.controller(talker=True)  # replaces the default one; tearDown closes it
+        r = c.step([seen('Tarin', self.clock.t), chat('Tarin', 'Base level 12 now.', self.clock.t)])
+        self.assertIn(r['text'], ('Congrats, Tarin!', 'Nice, well done!', 'Grats! Keep it up.'))
+        self.assertEqual(self.service.calls, [])                 # no model call
+        c.inflight = None
+        c.step([{'type': 'act_done', 'id': r['id'], 'action': 'say', 'channel': 'public', 'text': r['text'],
+                 't': self.clock.t}])
+        self.clock.t += 3
+        self.assertIsNone(c.step([chat('Tarin', 'Thanks!', self.clock.t)]))   # two lines: closed, no loop
+        self.assertEqual(c.relations.summary('Tarin')['conversations'], 1)
+
+    def test_a_human_in_view_brings_the_model_back(self):
+        self.c.close()
+        self.c = c = self.controller(talker=True)  # replaces the default one; tearDown closes it
+        self.assertFalse(c.audience())
+        c.step([seen('Tarin', self.clock.t), seen('Aldo', self.clock.t)])     # Aldo: not a project bot
+        c.inflight = None
+        self.assertTrue(c.audience())
+        c.step([chat('Tarin', 'How is your day?', self.clock.t)])
+        self.assertEqual(len(self.service.calls), 1)
+        self.assertFalse(c.audience('party'))                    # party chat: only party members read it
 
 
 class Privacy(Base):

@@ -1,6 +1,7 @@
 # Muchos bots en esta máquina: límites reales y cómo llegar lo más lejos posible
 
-Estado: **análisis y propuesta** (2026-12-13, Claude), pendiente de decisiones del usuario (sección 8).
+Estado: **decisiones tomadas el 2026-12-14** (sección 8); el modo «LLM solo con público» y el campo sin LLM
+están implementados (sección 9). Análisis del 2026-12-13 (Claude).
 Complementa [RO_GAMEPLAY_DESIGN](RO_GAMEPLAY_DESIGN.md). La primera sirve para que los bots jueguen como
 jugadores; esta, para que haya muchos a la vez sin perder eso.
 
@@ -178,13 +179,41 @@ más comunidad.
 Cada escalón primero mide (RAM real del supervisor, espera del broker, carga del map-server) y después decide.
 Si un umbral no se cumple, se registra y se ajusta el diseño, no el umbral.
 
-## 8. Decisiones que te tocan
+## 8. Decisiones del usuario (2026-12-14)
 
-1. **Anti-DDoS:** ¿añadir `allow: 127.0.0.1` en `packet_athena.conf`, que es un cambio del servidor
-   compartido, o solo entrada escalonada?
-2. **RAM:** ¿cuánta se reserva para los bots mientras trabajas? Define si el objetivo es ~25 o ~50 conectados.
-3. **Población por turnos:** ¿aceptas que no estén todos siempre conectados? Es lo más barato y lo más creíble.
-4. **LLM:** ¿probar un modelo pequeño para el chat de fondo, o pagar un plan de Groq/otro proveedor si se
-   pasa de ~30?
-5. **Orden:** propuesta: P1 (habilidades en combate) en paralelo con el escalón de 5 bots, y P3 (clases)
-   antes del de 10, porque sin variedad más bots no suman comunidad.
+1. **Sin protección anti-DDoS para la IP local.** Es un proyecto local y personal. Aplicado en
+   `vendor/rathena/conf/import/packet_conf.txt` (`allow: 127.0.0.1`), sin tocar el archivo original. **Entra en
+   vigor en el próximo reinicio de rAthena**, que se hará sin nadie conectado.
+2. **Tantos bots como aguante el PC sin saturarlo.** El objetivo es el máximo con GPU ≤ 14 336 MiB, RAM libre
+   ≥ 0,5 GiB y la CPU sin llegar al límite mientras el usuario trabaja. Se descubre por escalones, midiendo.
+3. **Población máxima:** la mayor que aguante. La población por turnos (5.4) sigue siendo la forma de tener
+   más personajes que conectados.
+4. **Sin plan de pago.** No hace falta: el LLM queda reservado a cuando hay público (punto siguiente), y la
+   decisión de campo deja de usar Groq.
+5. **El LLM solo con un jugador real cerca.** Producir conversaciones que nadie leerá no aporta. Se mantienen
+   relaciones, grupos, personalidades, planes y comercio entre bots. Esto sustituye a los tres niveles de 5.1:
+   queda **Foco** (hay público: Gemma) y **Fondo** (nadie mira: respuestas fijas, sin modelo).
+
+## 9. Implementado (2026-12-14)
+
+- **Público** (`agent/social.py`, `SocialController.audience`). Cuenta como público:
+  - para una línea pública, cualquier personaje a la vista que no sea un bot del proyecto (un jugador humano
+    o el observador gráfico);
+  - para una línea de grupo, un miembro conectado que no sea bot.
+- **Con público**, Gemma redacta como en R3–R5. **Sin público**, el bot contesta con una línea fija según lo
+  que oyó (`QUIET`: felicitar una subida de nivel, dar la bienvenida a quien vuelve de la ciudad, saludar…) y
+  la conversación se cierra a las dos líneas. Las relaciones cuentan la conversación igual; turnos, grupo,
+  planes y tratos no cambian.
+- **Modo anterior:** `SocialController.AUDIENCE_ONLY = False`, para demostraciones o pruebas de conversación
+  entre bots. Las pruebas en vivo de `r3_pair` sobre conversaciones con Gemma necesitan este modo o un
+  observador presente.
+- **Campo sin LLM por defecto** (`run_r1.local_field`):
+  - se queda en el campo actual si puntúa ≥ 90 % del mejor;
+  - si no, elige entre los que están a ≤ 5 % del mejor con un desempate por identidad y nivel, para que los
+    bots se repartan;
+  - el planner de Groq solo con `--field-llm`;
+  - la estancia mínima (`MIN_STAY_S`) sigue aplicándose antes.
+- **Efecto esperado:** Gemma y Groq dejan de crecer con el número de bots. El coste por bot pasa a ser cliente
+  más supervisor (~170 MB, ~0,1 núcleo), así que el límite práctico pasa a ser la RAM: **~45 bots conectados
+  con 9 GB libres**, más cerrando aplicaciones. Pendiente de medir en el escalón de 5 y 10 bots.
+- **Tests:** 293 OK. Sin verificar en vivo todavía.
