@@ -72,6 +72,9 @@ FLY_WING = '601'
 JOB_CHANGER = ('prontera', 153, 190)  # config/npc/first-job-changer.txt; the first-job step talks from here
 APPROACH_S, APPROACH_NEAR = 900, 3
 GEAR_REFIT_S = 120  # at most one gear-only refit per this many seconds
+# A level-up within this long of arriving on a field that is still a validated (not dangerous) option keeps it,
+# without asking the planner: a novice levels every few minutes and moving each time cost 20 % of the time (R5).
+MIN_STAY_S = 1200
 GPU_EVERY_S = 60  # nvidia-smi costs ~70 ms: the GPU guard reads it once a minute
 ROTATE_BYTES = 16 * 2**20  # start: a larger events.jsonl is moved aside first
 
@@ -265,8 +268,9 @@ class FieldChoice:
         if self.pending:
             raise RuntimeError('one field decision at a time')
         p = paths(self.runtime)
-        current = load(p['field'], {}).get('field_id') or hunt_rule(policy)['do']['hunt']['field']
-        stored = load(p['field'], {}).get('history', {})
+        last = load(p['field'], {})
+        current = last.get('field_id') or hunt_rule(policy)['do']['hunt']['field']
+        stored = last.get('history', {})
         for name, h in (history or {}).items():
             row = stored.setdefault(name, {'kills': 0, 'hunt_s': 0})
             row['kills'] += h['kills']; row['hunt_s'] += h['hunt_s']
@@ -277,9 +281,12 @@ class FieldChoice:
         keep = current if any(o['current'] for o in options) else None
         c = policy['character']
         facts = {'level': c['level'], 'job': c['job'], 'stats': c['stats'], 'hp_max': c['hp_max']}
+        since = last.get('since', last.get('t')) if last.get('field_id') else None
+        stay = bool(why == 'level_up' and keep and since and time.time() - since < MIN_STAY_S)
         self.pending = {'why': why, 'options': options, 'current': keep, 'previous': current, 'history': stored,
-                        'history_until': history_until or time.time(), 'facts': facts, 't': time.time()}
-        if self.planner:
+                        'history_until': history_until or time.time(), 'facts': facts, 't': time.time(),
+                        'since': since, 'stay': stay}
+        if self.planner and not stay:
             from agent.hunting import temperament
             self.planner.request(facts, options, keep, temperament(NAME), why)
         return self.pending
@@ -289,7 +296,10 @@ class FieldChoice:
         q = self.pending
         if not q:
             return None
-        result = self.planner.poll() if self.planner else {'status': 'kept', 'reason': 'no_planner'}
+        if q.get('stay'):
+            result = {'status': 'kept', 'reason': 'min_stay'}
+        else:
+            result = self.planner.poll() if self.planner else {'status': 'kept', 'reason': 'no_planner'}
         if result is None:
             return None
         self.pending = None
@@ -297,6 +307,9 @@ class FieldChoice:
         prefer = self.prefer() if self.prefer else None
         if prefer in ids:
             field, decision, reason = prefer, 'party_plan', 'kept the field agreed with the party'
+        elif q.get('stay'):
+            field, decision = q['current'], 'min_stay'
+            reason = f"arrived {round(time.time() - q['since'])} s ago (< {MIN_STAY_S} s) and still a validated option"
         elif result['status'] == 'proposed' and result['proposal']['field_id'] in ids:
             field, decision, reason = result['proposal']['field_id'], 'planner', result['proposal']['reason']
         else:
@@ -306,7 +319,8 @@ class FieldChoice:
                   'decision': decision, 'reason': reason, 'served_by': result.get('served_by'),
                   'degraded': result.get('degraded'), 'facts': q['facts'],
                   'options': [[o['field_id'], o['score']] for o in q['options']], 'history': q['history'],
-                  'history_until': q['history_until']}
+                  'history_until': q['history_until'],
+                  'since': q['since'] if field == q['previous'] and q.get('since') else time.time()}
         p = paths(self.runtime)
         m1.write(p['field'], json.dumps(record, indent=1))
         with p['decisions'].open('a', encoding='utf-8') as f:
@@ -605,7 +619,8 @@ def plan_decision(runtime, plan, facts):
     record = {'t': time.time(), 'trigger': 'party_plan', 'field_id': plan['field'], 'previous': last.get('field_id'),
               'decision': 'party_plan', 'reason': f"agreed with {plan['with']}", 'served_by': None, 'degraded': None,
               'facts': facts, 'options': [], 'history': last.get('history', {}),
-              'history_until': last.get('history_until') or time.time()}
+              'history_until': last.get('history_until') or time.time(),
+              'since': last.get('since', last.get('t')) if plan['field'] == last.get('field_id') else time.time()}
     m1.write(p['field'], json.dumps(record, indent=1))
     with p['decisions'].open('a', encoding='utf-8') as f:
         f.write(json.dumps(record) + '\n')

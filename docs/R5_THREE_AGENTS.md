@@ -84,6 +84,10 @@ grupo al terminar. No quedan archivos de encuentro ni procesos de cliente.
 - **Métrica de conversación.** Dos conversaciones seguidas de parejas distintas (Nilo–Sela y, 19 s después,
   Tarin–Nilo) se contaban como una de 12 líneas y marcaban `conversation_loop`. Ahora `conversation_runs` corta
   también cuando entra un tercer hablante; el turno reproducido (`floor_violations`) ya lo medía bien.
-- **Pendiente (no bloquea):** el cambio de campo en cada subida de nivel hace viajar mucho a un novato. Podría
-  añadirse una estancia mínima salvo peligro.
+- **Estancia mínima en campo (hecha tras R5, sin verificar en vivo).** El cambio de campo en cada subida de nivel
+  hacía viajar mucho a un novato. Ahora, si el bot sube de nivel antes de 20 min (`MIN_STAY_S`) de haber llegado
+  a un campo que sigue siendo una opción validada (no peligrosa), se queda sin consultar al planner; la decisión
+  queda como `min_stay` y `field.json` guarda la llegada en `since`. Una muerte, el arranque y un plan de grupo
+  deciden como antes. Tests en `test_r1_runner`. La prueba en vivo de 30 min se cortó a los 90 s a petición del
+  usuario, sin ninguna subida de nivel observada.
 

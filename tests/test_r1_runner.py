@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
+import time
 import unittest
 
 from scripts import run_r1
@@ -171,8 +172,40 @@ class FieldDecision(unittest.TestCase):
 
     def test_invalid_or_failed_answer_keeps_the_current_field(self):
         for answer in ({'content': json.dumps({'field_id': 'prt_fild04', 'reason': 'x'})}, RuntimeError('down')):
+            run_r1.paths(self.runtime)['field'].unlink(missing_ok=True)  # no recent arrival: the planner is asked
             d = run_r1.FieldChoice(self.runtime, FakeService(answer)).decide(self.policy, 'level_up')
             self.assertEqual((d['field_id'], d['decision']), ('prt_fild06', 'local_fallback'))
+
+    def test_level_up_soon_after_arriving_keeps_the_field_without_asking(self):
+        service = FakeService({'content': json.dumps({'field_id': 'prt_fild08', 'reason': 'never hunted'}),
+                               'served_by': 'groq-gpt-oss', 'degraded': False})
+        d = run_r1.FieldChoice(self.runtime, service).decide(self.policy, 'start')
+        self.assertEqual(d['field_id'], 'prt_fild08')
+        arrived = d['since']
+        d = run_r1.FieldChoice(self.runtime, service).decide(self.policy, 'level_up')
+        self.assertEqual((d['field_id'], d['decision'], d['since']), ('prt_fild08', 'min_stay', arrived))
+        self.assertEqual(len(service.calls), 1)                       # no planner request for the stay
+        p = run_r1.paths(self.runtime)
+        last = json.loads(p['field'].read_text())
+        last['since'] -= run_r1.MIN_STAY_S + 1                         # long enough on the field
+        p['field'].write_text(json.dumps(last))
+        service.answer = {'content': json.dumps({'field_id': 'prt_fild06', 'reason': 'x'}), 'served_by': 'g'}
+        d = run_r1.FieldChoice(self.runtime, service).decide(self.policy, 'level_up')
+        self.assertEqual((d['field_id'], d['decision']), ('prt_fild06', 'planner'))
+        self.assertGreater(d['since'], arrived)                        # a new arrival
+
+    def test_min_stay_never_keeps_a_dangerous_field_or_overrides_a_death(self):
+        p = run_r1.paths(self.runtime)
+        p['base'].mkdir(parents=True)
+        p['field'].write_text(json.dumps({'field_id': 'prt_fild06', 't': time.time(), 'since': time.time()}))
+        p['danger'].write_text(json.dumps({'prt_fild06': {'deaths': 1, 'level': 9, 't': 0}}))
+        d = run_r1.FieldChoice(self.runtime).decide(self.policy, 'level_up')
+        self.assertNotEqual((d['field_id'], d['decision']), ('prt_fild06', 'min_stay'))
+        p['danger'].write_text('{}')
+        p['field'].write_text(json.dumps({'field_id': 'prt_fild06', 't': time.time(), 'since': time.time()}))
+        service = FakeService({'content': json.dumps({'field_id': 'prt_fild08', 'reason': 'x'}), 'served_by': 'g'})
+        d = run_r1.FieldChoice(self.runtime, service).decide(self.policy, 'death')
+        self.assertEqual((d['field_id'], d['decision']), ('prt_fild08', 'planner'))
 
     def test_without_planner_a_dangerous_current_field_is_left(self):
         p = run_r1.paths(self.runtime)
