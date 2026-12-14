@@ -57,6 +57,8 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 
 Plan de jugabilidad propuesto (P1 habilidades en combate → P2 Kafra → P3 más clases → P4 roles en grupo → P5
 mazmorras → P6 cartas y refinado → P7 mercado → P8 segunda clase y gremio): [RO_GAMEPLAY_DESIGN](research/RO_GAMEPLAY_DESIGN.md).
+Escala a muchos bots en esta máquina (límites medidos, niveles de detalle del LLM, población por turnos, escalones
+5 → 10 → 20–30): [SCALE_PLAN](research/SCALE_PLAN.md).
 
 - **E4** (opcional): refinado con riesgo controlado.
 - **Mejora R3** ✅ (2026-12-13, [diseño y resultado](R3_PARTY_CHAT.md)): conversación por chat de grupo a
