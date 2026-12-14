@@ -22,6 +22,7 @@ from agent import build_policy, gear_plan, hunting
 RATHENA = ROOT.parent/'vendor/rathena'
 OPENKORE = ROOT.parent/'vendor/openkore'
 SUPPLY_MAPS = {'prontera', 'prt_in'}
+ARROW = 1750
 JOB_SKILL_PREFIX = {'Novice': 'NV_', 'Swordman': 'SM_', 'Archer': 'AC_', 'Acolyte': 'AL_'}
 TRANSPORT_WEIGHTS = {'NPC', 'COMMAND', 'AIRSHIP'}
 # Unconditional profile settings (not decisions): OpenKore must not trade on its own, gather others' loot or sit idle like a bot, nor
@@ -259,6 +260,8 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
                                       tables.get('size_fix'))
             for slot, iid in decision['equip'].items():
                 config[f'r1_equip_{slot}'] = str(iid)
+            if 'Bow' in gear.get('weapon_types', []):  # ammo: keep the arrows worn (a bow swap can drop them)
+                config['r1_equip_arrow'] = str(ARROW)
             for iid in decision['equip'].values():
                 items[str(iid)] = '1 0 0'  # never sell the planned gear
             # Nor owned gear this class can wear at a later level: selling it at the NPC
