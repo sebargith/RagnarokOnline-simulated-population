@@ -46,7 +46,12 @@ Escala (2026-12-14, docs/research/SCALE_PLAN.md §8–9): LLM de chat solo con p
 campo determinista sin Groq (--field-llm para el planner); anti-DDoS local desactivado en conf/import/packet_conf.txt
 (aplica al reiniciar rAthena). Revisión externa evaluada: docs/research/EXTERNAL_REVIEW-2026-12-14.md (5 hallazgos
 verificados: observador oculto no cuenta como público, líder global con MAX_PARTY 12, EventTail acumula eventos,
-el Job Changer ya ofrece 6 clases, docs desactualizadas). Siguiente: Resultado 1 (validar y medir), pendiente de OK.
+el Job Changer ya ofrece 6 clases, docs desactualizadas). Resultado 1 en curso (2026-12-14): implementado y subido (90c4aff: señal de observación del panel, EventTail con
+ventana de 30 min, RAM por proceso, social_stats). Prueba en vivo de 3 bots PAUSADA por el usuario: el intento 2 se paró
+a los 306 s por gpu_guard (una aplicación ajena ocupaba ~12 GB de GPU y ~8 GB de RAM). Medido: supervisor 34–35 MB
+(25 privados), cliente 91 MB privados; 3 decisiones de campo `local`; 3 respuestas fijas y 0 llamadas a Gemma sin público.
+El encuentro debe ser prt_fild06:183:145:5 (prt_fild08 es peligroso para Sela). Pendiente: decidir si el límite de GPU
+degrada (seguir sin Gemma) en vez de parar, y repetir la prueba de 30 min con el panel visible.
 Ahora no hay grupo; los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
