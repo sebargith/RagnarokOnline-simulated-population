@@ -60,7 +60,7 @@ Aceptación (a fijar en el diseño antes de la prueba final):
   cualquier distancia, abierta por hechos propios; 2 conversaciones de 6 líneas en 30 min a 111–138 casillas.
 - **E5** ✅ mínimo (2026-12-13, [diseño y resultado](E5_DESIGN.md)): venta por chat de grupo a precio NPC medio,
   conciliada en objetos y Zeny. Pendiente: precios por escasez, regateo, más de dos bots.
-- **Escala:** tercer agente, luego cinco; requiere el broker de inferencia y decidir cuándo llamar al LLM
+- **Escala:** tercer agente ✅ (R5, 2026-12-13, [diseño y resultado](R5_THREE_AGENTS.md)), luego cinco; requiere el broker de inferencia y decidir cuándo llamar al LLM
   (argmax con temperamento por defecto; LLM solo en empates o una vez al día — auditoría, sección 6).
 - **Prueba larga** ≥ 4 h: aparcada por el usuario hasta que R3 funcione.
 - **P4** (conocimiento web): sin integrar; reconsiderar solo si R3 muestra una necesidad concreta.
