@@ -31,7 +31,13 @@ and hands at most one request at a time to r1_act.
   'How is the hunt going?' after CHECKIN_S without a conversation; at most one opener per OPEN_COOLDOWN_S.
   Drafts that would read as a fixed trade line are dropped. A public conversation whose reply fails because the
   peer is too far moves to party chat when the peer is an online party member.
-- Test fixture (r3_pair only, declared in its report): {'stock': {item: wanted}, 'reciprocity_full': [peers]}.
+- Shared plans (R4, docs/R4_SHARED_PLANS.md): when its own field decision moves it to another map, a bot proposes
+  it to an online party member ('I'm moving to prt_fild06. Hunt there with me?', once per PLAN_COOLDOWN_S). The
+  other accepts only a field among its own validated options, while fit and with no deal open, and the supervisor
+  then applies it as its own 'party_plan' field decision. The plan holds (own level-up decisions keep it while it
+  stays valid) until either bot dies there, the party breaks, or the peer is offline for PLAN_OFFLINE_S.
+- Test fixture (r3_pair only, declared in its report): {'stock': {item: wanted}, 'reciprocity_full': [peers],
+  'propose': field (propose it once at the start, and move there too if accepted)}.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
   public lines only when the peer is close enough to hear (r1_act 'near'), retried for RETRY_WINDOW_S.
 - Humans and the graphical observer are never addressed or answered.
@@ -88,6 +94,15 @@ CHECKIN = 'How is the hunt going?'
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}  # run_r1.SUPPLY_AI
 
 
+PLAN_COOLDOWN_S = 30 * 60
+PLAN_OFFLINE_S = 10 * 60
+PROPOSE = "I'm moving to {field}. Hunt there with me?"
+AGREE = 'Sure, see you at {field}.'
+STAY = "I'll stay where I am for now."
+PROPOSE_RE = re.compile(r"^I'm moving to ([a-z0-9_]{3,16})\. Hunt there with me\?$")
+AGREE_RE = re.compile(r'^Sure, see you at ([a-z0-9_]{3,16})\.$')
+
+
 def npc_prices(path=Path(__file__).resolve().parent.parent/'config/p5-loot.json'):
     """item -> (NPC sell, NPC buy) for the STOCK consumables, from the pinned item table."""
     try:
@@ -107,7 +122,8 @@ DECLINE_RE = re.compile(r"^Sorry, I can't spare (.+) now\.$")
 def trade_line(text):
     """A fixed trade line of the party protocol (never conversation, never a draft)."""
     text = text.strip()
-    return bool(text in (ACCEPT, REFUSE) or any(r.match(text) for r in (REQUEST_RE, OFFER_RE, SALE_RE, DECLINE_RE)))
+    return bool(text in (ACCEPT, REFUSE, STAY) or any(r.match(text) for r in (REQUEST_RE, OFFER_RE, SALE_RE, DECLINE_RE,
+                                                                               PROPOSE_RE, AGREE_RE)))
 
 
 def party_name(leader):
@@ -116,10 +132,11 @@ def party_name(leader):
 
 class SocialController:
     def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None,
-                 ledger=None, server_count=None, fixture=None):
+                 ledger=None, server_count=None, fixture=None, field_ids=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
         self.fixture = fixture or {}  # declared test adjustments (r3_pair), never game facts
         self.ledger, self.server_count = ledger, server_count  # deals: own journal and own saved-count reader
+        self.field_ids = field_ids  # sample -> own validated field options (ids), for shared plans
         self.peers = {p for p in peers if p != me}
         self.ignore = set(ignore)
         self.path = Path(state_path)
@@ -146,6 +163,13 @@ class SocialController:
         self.topic = None      # an own fact to open a party conversation with {'text', 't'}
         self.started = self.clock()
         self.was = {}          # previous own sample facts: 'base', 'dead', 'supply', 'map'
+        self.proposal = None   # own field proposal waiting for an answer {'field', 'move', 't', 'said'}
+        self.proposed = None   # time of the last proposal said
+        self.heard_plan = None # a peer's proposal to answer {'peer', 'field', 't'}
+        self.plan = None       # agreed plan {'field', 'with', 't', 'offline'}
+        self.plan_apply = None # an agreed field the supervisor must apply as its own decision {'field', 'with'}
+        if self.fixture.get('propose'):
+            self.proposal = {'field': self.fixture['propose'], 'move': True, 't': self.clock(), 'said': False}
 
     # -- persistence of what must survive a restart (cooldowns, hourly count)
     def _load(self):
@@ -225,6 +249,51 @@ class SocialController:
     def in_party(self, name=None):
         p = self.party or {}
         return bool(p.get('joined')) and (name is None or name in p.get('members', ()))
+
+    # -- shared plans (R4)
+    def propose(self, field):
+        """The supervisor's own field decision moved this bot to field: offer it to the party."""
+        if self.plan and self.plan['field'] == field:
+            return
+        self.plan = None  # an own move ends the previous agreement
+        self.proposal = {'field': field, 'move': False, 't': self.clock(), 'said': False}
+
+    def plan_field(self):
+        """The agreed field own decisions should keep, or None."""
+        return self.plan and self.plan['field']
+
+    def take_plan(self):
+        """An agreed field to apply as this bot's own decision (once), or None."""
+        out, self.plan_apply = self.plan_apply, None
+        return out
+
+    def _plan_step(self, now, blocked):
+        p = self.plan
+        if p:
+            if not self.in_party(p['with']):
+                self.plan = None
+            elif self._party_peer(p['with']):
+                p['offline'] = None
+            elif p['offline'] is None:
+                p['offline'] = now
+            elif now - p['offline'] > PLAN_OFFLINE_S:
+                self.plan = None
+        if self.heard_plan:
+            h, self.heard_plan = self.heard_plan, None
+            if now - h['t'] <= 30 and self._party_peer(h['peer']) and self._stocked():
+                ids = set(self.field_ids(self.sample) or ()) if self.field_ids else set()
+                if h['field'] in ids and self._fit() and not blocked and not self.verify:
+                    return self._party_say('agree', h['peer'], AGREE.format(field=h['field']), now, h)
+                return self._party_say('stay', h['peer'], STAY, now, h)
+        q = self.proposal
+        if q and now - q['t'] > (120 if q['said'] else 600):
+            self.proposal = q = None  # no answer, or no party member to tell: the move (if own) stands, alone
+        if q and not q['said'] and self._stocked() and self._fit() \
+                and (self.proposed is None or now - self.proposed >= PLAN_COOLDOWN_S):
+            peer = next((n for n in sorted(self.peers) if n not in self.ignore and self._party_peer(n)), None)
+            if peer:
+                return self._party_say('propose', peer, PROPOSE.format(field=q['field']), now, q)
+        return None
 
     def _party_peer(self, name):
         """A member of this bot's party, online now: reachable over party chat at any distance."""
@@ -349,6 +418,9 @@ class SocialController:
             request = self._party_say(r['kind'], r['peer'], r['text'], now, r['about'])
             self.inflight['tries'] = r['tries']
             return request
+        plan = self._plan_step(now, blocked)
+        if plan:
+            return plan
         if self.offer:
             o, self.offer = self.offer, None
             a = self.ask
@@ -443,6 +515,8 @@ class SocialController:
                     self.present.pop(name, None)
             elif kind in ('map', 'disconnected', 'in_game'):
                 self.present.clear()
+            elif kind == 'died' and self.plan and e.get('map') == self.plan['field']:
+                self.plan = None  # the map is now dangerous for this bot: decide alone again
             elif kind == 'party_state':
                 self.party = e
             elif kind == 'party_invite':
@@ -462,7 +536,7 @@ class SocialController:
                 f, self.inflight = self.inflight, None
                 if f['kind'] in ('deal_give', 'deal_expect'):
                     self._deal_result(f, e, now)
-                elif f['kind'] in ('ask', 'offer', 'decline', 'sell', 'accept', 'refuse'):
+                elif f['kind'] in ('ask', 'offer', 'decline', 'sell', 'accept', 'refuse', 'propose', 'agree', 'stay'):
                     if kind == 'act_done':
                         self.state['sent'].append(e['t'])
                         self._save()
@@ -471,6 +545,13 @@ class SocialController:
                             a = f['about']
                             self.give = {'peer': a['peer'], 'item': a['item'], 'amount': a['amount'],
                                          'at': e['t'] + GIVE_DELAY_S}
+                        elif f['kind'] == 'propose':
+                            self.proposed = e['t']
+                            if self.proposal:
+                                self.proposal['said'], self.proposal['t'] = True, e['t']
+                        elif f['kind'] == 'agree':  # the plan is agreed: the supervisor applies the field
+                            self.plan = {'field': f['about']['field'], 'with': f['peer'], 't': e['t'], 'offline': None}
+                            self.plan_apply = {'field': f['about']['field'], 'with': f['peer']}
                         elif f['kind'] == 'accept':  # agreed to buy: arm the paying side now
                             h = f['about']
                             self.ask = None
@@ -643,6 +724,18 @@ class SocialController:
         m = DECLINE_RE.match(text)
         if m and self.ask and self.ask['peer'] == peer and m.group(1) == STOCK[self.ask['item']][0]:
             self.ask = None
+        m = PROPOSE_RE.match(text)
+        if m:
+            self.heard_plan = {'peer': peer, 'field': m.group(1), 't': e['t']}
+        q = self.proposal
+        m = AGREE_RE.match(text)
+        if m and q and q['said'] and m.group(1) == q['field']:
+            self.proposal = None
+            self.plan = {'field': q['field'], 'with': peer, 't': e['t'], 'offline': None}
+            if q['move']:
+                self.plan_apply = {'field': q['field'], 'with': peer}
+        if text == STAY and q and q['said']:
+            self.proposal = None
         if trade_line(text) or not text or not self.in_party(peer):
             return
         # any other line from a party member: conversation over party chat, at any distance

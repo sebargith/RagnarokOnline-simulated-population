@@ -57,5 +57,6 @@ R3 hecho ([evidencia](evidence/R3-two-agents.md)): Tarin y Nilo se ven, conversa
 grupo y se regalan excedente por una necesidad pedida, conciliado con el servidor; pruebas rápidas con
 `scripts/r3_pair.py`. S6 (1 h) cerrado por decisión del usuario sin conversaciones ni tratos en la hora. E5 mínimo hecho
 ([E5](E5_DESIGN.md)): venta de 3 Red Herb por 42 z conciliada en objetos y Zeny. Chat de grupo
-hecho ([R3_PARTY_CHAT](R3_PARTY_CHAT.md)): 2 conversaciones en 30 min a > 100 casillas. Siguiente a
-elegir: escala o prueba larga ([ROADMAP](ROADMAP.md)). Lote G espera OK.
+hecho ([R3_PARTY_CHAT](R3_PARTY_CHAT.md)): 2 conversaciones en 30 min a > 100 casillas. R4 hecho
+([R4](R4_SHARED_PLANS.md)): acuerdo de campo por chat de grupo, ejecutado y mantenido; ambos bots quedan en
+prt_fild06. Siguiente a elegir: escala o prueba larga ([ROADMAP](ROADMAP.md)). Lote G espera OK.

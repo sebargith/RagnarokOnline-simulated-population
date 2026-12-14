@@ -109,7 +109,47 @@ def sale(by_bot, ledger_status=None):
     return deal(by_bot, ledger_status, paid=True)
 
 
-GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party, 'deal': deal, 'sale': sale}
+def plan(by_bot):
+    """R4: one bot proposed a field over party chat and the other agreed to that same field (both lines sent)."""
+    from agent.social import AGREE_RE, PROPOSE_RE, STAY
+    sent = [(e['t'], b, e.get('text') or '') for b, ev in by_bot.items() for e in ev
+            if e['type'] == 'act_done' and e.get('action', 'say') == 'say' and e.get('channel') == 'party']
+    for t, b, text in sorted(sent):
+        m = PROPOSE_RE.match(text)
+        if not m:
+            continue
+        agree = next(((t2, b2) for t2, b2, x in sorted(sent) if b2 != b and t2 >= t and AGREE_RE.match(x)
+                      and AGREE_RE.match(x).group(1) == m.group(1)), None)
+        refused = any(b2 != b and t2 >= t and x == STAY for t2, b2, x in sent)
+        if agree:
+            return True, {'field': m.group(1), 'proposer': b, 'agreed_by': agree[1], 'agreed_at': agree[0],
+                          'seconds_to_agree': round(agree[0] - t, 1)}
+        if refused:
+            return False, {'field': m.group(1), 'proposer': b, 'refused': True}
+    return False, {'proposals': [x for _, _, x in sent if PROPOSE_RE.match(x)]}
+
+
+def plan_stats(by_bot, field, agreed_at):
+    """R4 after the agreement: each bot's reload to the agreed lockMap and arrival there, and how much of the time
+    both bots were on the same map (and on the agreed one), from their own samples paired within 6 s."""
+    out = {}
+    for bot, ev in by_bot.items():
+        reload = next((e for e in ev if e['type'] == 'reloaded' and e.get('lockMap') == field and e.get('ok')), None)
+        there = next((e for e in ev if e['type'] == 'sample' and e.get('map') == field and e['t'] >= agreed_at), None)
+        out[bot] = {'reloaded_to_field': bool(reload), 'arrived_s': round(there['t'] - agreed_at) if there else None}
+    a, b = ([(e['t'], e.get('map')) for e in by_bot[k] if e['type'] == 'sample' and e.get('map')] for k in ('tarin', 'nilo'))
+    pairs = []
+    for t, m in a:
+        near = min(b, key=lambda x: abs(x[0] - t), default=None)
+        if near and abs(near[0] - t) <= 6:
+            pairs.append((m, near[1]))
+    out['samples_paired'] = len(pairs)
+    out['same_map_share'] = round(sum(1 for x, y in pairs if x == y) / len(pairs), 2) if pairs else None
+    out['both_on_field_share'] = round(sum(1 for x, y in pairs if x == y == field) / len(pairs), 2) if pairs else None
+    return out
+
+
+GOALS = {'greeted': greeted, 'conversation': conversation, 'party': party, 'deal': deal, 'sale': sale, 'plan': plan}
 
 
 SOLO_KILLS_PER_H = {'tarin': 305, 'nilo': 413}  # S1, 15 min, both on prt_fild08 without a party
@@ -295,7 +335,7 @@ def main():
     base = [PY, str(ROOT/'scripts/run_r1.py')]
     started = time.time()
     report = {'goal': args.goal, 'meet': args.meet, 'started': started, 'steps': []}
-    if args.goal in ('conversation', 'party', 'deal', 'sale'):  # a party needs a peer that talked: replies need the model
+    if args.goal in ('conversation', 'party', 'deal', 'sale', 'plan'):  # a party needs a peer that talked: replies need the model
         report['chat_model_load_s'] = warm_chat_model()
     fixture_path = runtime/'shared/r3-fixture.json'
     if args.fixture:
@@ -328,6 +368,8 @@ def main():
             by_bot = {b: events_since(runtime, b, started) for b in BOTS}
             met, detail = (GOALS[args.goal](by_bot, ledger_reader(runtime)) if args.goal in ('deal', 'sale')
                            else GOALS[args.goal](by_bot))
+            if args.goal == 'plan' and detail and detail.get('refused'):
+                break  # the other bot refused: nothing to hold
             if met or any(w.poll() is not None for w, _ in watchers.values()):
                 break
             alert = watch_.check(by_bot, time.time(), goal=True)
@@ -337,7 +379,10 @@ def main():
         report.update(goal_met=met, goal_detail=detail, seconds_to_goal=round(time.time() - started) if met else None)
         if met and args.hold_seconds:
             # Hunt as a party on the whole field (no box): each supervisor reloads its profile.
-            run_r1.set_meet(runtime, meet['map'], args.hold_seconds + 600)
+            if args.goal == 'plan':
+                run_r1.set_meet(runtime, None, 0)  # R4: each bot now follows its own field.json (the agreed field)
+            else:
+                run_r1.set_meet(runtime, meet['map'], args.hold_seconds + 600)
             hold_start = time.time()
             hold_end = hold_start + args.hold_seconds
             watch_ = Stall(hold_start)
@@ -353,6 +398,9 @@ def main():
             held = {b: events_since(runtime, b, hold_start) for b in BOTS}
             report['hold'] = hold_stats(held, report['held_s'], before)
             report['party_chat'] = party_chat(held)
+            if args.goal == 'plan' and detail and detail.get('field'):
+                agreed = {b: events_since(runtime, b, detail['agreed_at'] - 1) for b in BOTS}
+                report['plan'] = plan_stats(agreed, detail['field'], detail['agreed_at'])
     finally:
         if args.leave_party:
             for bot in BOTS:

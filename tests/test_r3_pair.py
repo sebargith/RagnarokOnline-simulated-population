@@ -126,6 +126,23 @@ class Goals(unittest.TestCase):
         h = r3_pair.hold_stats({'tarin': tarin}, 600)['tarin']
         self.assertEqual(h['conversations'], 2)       # party lines count, the trade line does not split or add
 
+    def test_plan_goal_and_stats(self):
+        say = lambda t, text: {'type': 'act_done', 'action': 'say', 'channel': 'party', 'text': text, 't': t}
+        nilo = [say(10, "I'm moving to prt_fild06. Hunt there with me?")]
+        self.assertFalse(r3_pair.plan({'nilo': nilo, 'tarin': []})[0])
+        ok, d = r3_pair.plan({'nilo': nilo, 'tarin': [say(12, 'Sure, see you at prt_fild06.')]})
+        self.assertEqual((ok, d['field'], d['proposer'], d['agreed_by'], d['seconds_to_agree']),
+                         (True, 'prt_fild06', 'nilo', 'tarin', 2))
+        ok, d = r3_pair.plan({'nilo': nilo, 'tarin': [say(12, "I'll stay where I am for now.")]})
+        self.assertEqual((ok, d.get('refused')), (False, True))
+        smp = lambda t, m: {'type': 'sample', 'map': m, 't': t}
+        reloaded = {'type': 'reloaded', 'ok': 1, 'lockMap': 'prt_fild06', 't': 20}
+        tarin = [reloaded, smp(30, 'prt_fild08'), smp(100, 'prt_fild06'), smp(200, 'prt_fild06'), smp(300, 'prt_fild06')]
+        nilo = [reloaded, smp(31, 'prt_fild08'), smp(101, 'prt_fild05'), smp(201, 'prt_fild06'), smp(302, 'prt_fild06')]
+        st = r3_pair.plan_stats({'tarin': tarin, 'nilo': nilo}, 'prt_fild06', 12)
+        self.assertEqual((st['tarin']['arrived_s'], st['nilo']['arrived_s'], st['nilo']['reloaded_to_field']), (88, 189, True))
+        self.assertEqual((st['samples_paired'], st['same_map_share'], st['both_on_field_share']), (4, .75, .5))
+
     def test_party_needs_both_bots_in_the_same_party_online(self):
         def state(members, online=None, party='Nilo group'):
             return {'type': 'party_state', 'joined': bool(members), 'party': party, 'leader': 'Nilo',

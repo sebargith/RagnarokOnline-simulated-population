@@ -255,6 +255,7 @@ class FieldChoice:
         self.runtime, self.service = runtime, service
         self.planner = FieldPlanner(service, who=WHO) if service else None
         self.pending = None
+        self.prefer = None  # () -> field agreed with the party (R4), kept while it is a validated option
 
     def start(self, policy, why, history=None, history_until=None):
         """history: own kills and hunting time per map since the last decision, up to
@@ -291,7 +292,10 @@ class FieldChoice:
             return None
         self.pending = None
         ids = [o['field_id'] for o in q['options']]
-        if result['status'] == 'proposed' and result['proposal']['field_id'] in ids:
+        prefer = self.prefer() if self.prefer else None
+        if prefer in ids:
+            field, decision, reason = prefer, 'party_plan', 'kept the field agreed with the party'
+        elif result['status'] == 'proposed' and result['proposal']['field_id'] in ids:
             field, decision, reason = result['proposal']['field_id'], 'planner', result['proposal']['reason']
         else:
             field = q['current'] or ids[0]
@@ -578,6 +582,34 @@ def test_fixture(runtime, name):
     return data.get(name) or None
 
 
+def own_field_ids(runtime, sample, policy_path=None):
+    """This bot's own validated hunt fields for its observed facts (R4: a proposed field must be one of them)."""
+    facts = facts_of(sample) if sample else None
+    if not facts:
+        return []
+    p = paths(runtime)
+    policy = effective_policy(runtime, policy_path)
+    policy['character'] = facts
+    field = load(p['field'], {})
+    options = build_r1_profile.field_options(policy, build_r1_profile.load_tables(), load(p['danger'], {}),
+                                             field.get('field_id'), field.get('history', {}))
+    return [o['field_id'] for o in options]
+
+
+def plan_decision(runtime, plan, facts):
+    """Record an agreed field (R4) as this bot's own field decision, like FieldChoice.poll does."""
+    p = paths(runtime)
+    last = load(p['field'], {})
+    record = {'t': time.time(), 'trigger': 'party_plan', 'field_id': plan['field'], 'previous': last.get('field_id'),
+              'decision': 'party_plan', 'reason': f"agreed with {plan['with']}", 'served_by': None, 'degraded': None,
+              'facts': facts, 'options': [], 'history': last.get('history', {}),
+              'history_until': last.get('history_until') or time.time()}
+    m1.write(p['field'], json.dumps(record, indent=1))
+    with p['decisions'].open('a', encoding='utf-8') as f:
+        f.write(json.dumps(record) + '\n')
+    return record
+
+
 def social_controller(runtime, chat=True):
     """R3 social controller of this character (agent/social.py): greets the other project bots and,
     with the local chat model, answers them in short bounded conversations. Its relationship memory
@@ -602,7 +634,8 @@ def social_controller(runtime, chat=True):
                             relations=Relations(base/'social.sqlite', NAME),
                             ledger=DealLedger(base/'deals.sqlite', NAME),
                             server_count=lambda item: server_count(runtime, NAME, item),
-                            fixture=test_fixture(runtime, NAME))
+                            fixture=test_fixture(runtime, NAME),
+                            field_ids=lambda sample: own_field_ids(runtime, sample))
 
 
 class EventTail:
@@ -774,6 +807,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     tail, gpu_last, gpu_t = EventTail(p['events'], started), None, -GPU_EVERY_S
     social, social_seen, social_log = social_controller(runtime), 0, []
     meet_seen = meet_key(active_meet(runtime))
+    if social:
+        choice.prefer = social.plan_field
 
     def request_reload(name, trigger, result, **extra):
         """The single sync point: the profile is written; ask r1_reload to apply it and
@@ -873,6 +908,18 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                             gear_loaded = want
                             request_reload(f'gear-{base}', 'gear', result, buy=want,
                                            profile_buy=((result.get('gear') or {}).get('buy') or {}).get('id'))
+                if social and facts and not pending and not choice.pending and not approach:
+                    plan = social.take_plan()
+                    if plan:
+                        # R4: a field agreed over party chat, applied as this bot's own decision at the sync point.
+                        plan_decision(runtime, plan, facts)
+                        try:
+                            result = prepare(runtime, policy_path, facts)
+                        except ValueError as e:
+                            refit_log.append({'t': time.time(), 'trigger': 'party_plan', 'error': str(e)})
+                            result = None
+                        if result:
+                            request_reload(f'plan-{base}', 'party_plan', result, field=plan['field'], agreed_with=plan['with'])
                 meet_now = meet_key(active_meet(runtime))
                 if meet_now != meet_seen and facts and not pending and not choice.pending and not approach:
                     # R3 tests: the shared meeting point changed (box -> whole field, or cleared).
@@ -885,6 +932,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     if result:
                         request_reload(f'meet-{base}', 'meet', result, meet=meet_now)
                 decided = choice.poll()
+                if decided and social and decided['decision'] != 'party_plan' and decided['field_id'] != decided['previous']:
+                    social.propose(decided['field_id'])  # R4: an own move to another map is offered to the party
                 if decided:
                     # Single sync point: regenerate from observed facts and the chosen field, then ask r1_reload.
                     try:

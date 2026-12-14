@@ -299,6 +299,8 @@ class Social(unittest.TestCase):
         calls = []
 
         class Fake:
+            plan_field = take_plan = staticmethod(lambda: None)
+
             def step(self, events):
                 calls.append(len(events))
                 return {'id': 'greet-nilo-1', 'action': 'say', 'channel': 'public', 'text': 'Hi Nilo!'} \
@@ -309,3 +311,39 @@ class Social(unittest.TestCase):
         self.assertEqual(request['text'], 'Hi Nilo!')
         self.assertEqual([r['id'] for r in out['social_requests']], ['greet-nilo-1'])
         self.assertGreaterEqual(len(calls), 10)  # polled every 2 s, not every 10 s
+
+
+class SharedPlan(unittest.TestCase):
+    def test_agreed_field_is_applied_as_an_own_decision(self):
+        w = World(self)
+        plans = [{'field': 'prt_fild06', 'with': 'Tarin'}]
+
+        class Fake:
+            plan_field = staticmethod(lambda: None)
+            step = staticmethod(lambda events: None)
+            take_plan = staticmethod(lambda: plans.pop() if plans else None)
+        with mock.patch.object(run_r1, 'social_controller', lambda rt: Fake()):
+            out = w.watch(30)
+        field = json.loads(w.p['field'].read_text(encoding='utf-8'))
+        self.assertEqual((field['field_id'], field['decision'], field['reason']),
+                         ('prt_fild06', 'party_plan', 'agreed with Tarin'))
+        plan = [r for r in out['refit_requests'] if r.get('trigger') == 'party_plan']
+        self.assertEqual((len(plan), plan[0]['field'], plan[0]['agreed_with']), (1, 'prt_fild06', 'Tarin'))
+        self.assertEqual(out['stop_reason'], 'time_budget')
+
+    def test_level_up_decision_keeps_the_agreed_field(self):
+        choice = run_r1.FieldChoice.__new__(run_r1.FieldChoice)
+        choice.planner, choice.prefer = None, (lambda: 'prt_fild06')
+        choice.runtime = None
+        choice.pending = {'why': 'level_up', 'options': [{'field_id': 'prt_fild08', 'score': 3}, {'field_id': 'prt_fild06', 'score': 2}],
+                          'current': 'prt_fild08', 'previous': 'prt_fild08', 'history': {}, 'history_until': 0, 'facts': {}}
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(run_r1, 'paths', lambda rt: {'field': Path(d)/'field.json', 'decisions': Path(d)/'d.jsonl'}):
+            out = choice.poll()
+        self.assertEqual((out['field_id'], out['decision']), ('prt_fild06', 'party_plan'))
+        choice.pending = dict(out, why='level_up', options=[{'field_id': 'prt_fild08', 'score': 3}], current='prt_fild08',
+                              previous='prt_fild06', history={}, history_until=0, facts={})
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(run_r1, 'paths', lambda rt: {'field': Path(d)/'field.json', 'decisions': Path(d)/'d.jsonl'}):
+            out = choice.poll()   # no longer a validated option (e.g. a death there): decide alone
+        self.assertEqual((out['field_id'], out['decision']), ('prt_fild08', 'local_fallback'))

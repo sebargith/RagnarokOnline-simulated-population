@@ -11,10 +11,13 @@ Estado verificado en [CURRENT_STATE](CURRENT_STATE.md); roadmap anterior (M0–M
 |---|---|---|
 | **M0–M5** | Demos iniciales: entorno, conexión, inferencia, agente persistente, comunidad de 3 | Evidencia conservada; no acreditan autonomía general |
 | **P1–P5** | Agente nativo propio (viaje, caza, abastecimiento, progresión desde nivel 1) | P5 cumplido; código retirado el 2026-12-12 (en Git hasta bba4b7b) |
-| **R1–R3** | Revisión: OpenKore `auto` como ejecutor, LLM solo para decisiones de alto nivel | R1–R3 hechos (R3 cerrado por decisión del usuario, ver evidencia) |
+| **R1–R4** | Revisión: OpenKore `auto` como ejecutor, LLM solo para decisiones de alto nivel | R1–R4 hechos (R3 cerrado por decisión del usuario, ver evidencia) |
 | **E1–E5** | Economía y equipo | E1–E3 y E5 mínimo hechos; E4 opcional |
 
 ## Hecho
+
+- **R4** — Planes compartidos: un campo propuesto por chat de grupo, validado con las opciones propias del otro
+  bot, aplicado y mantenido; 91 % del tiempo en el mismo mapa en 30 min. [Diseño y resultado](R4_SHARED_PLANS.md)
 
 - **R3** — Dos agentes que se perciben, conversan (Gemma), forman grupo y se regalan excedente por una necesidad
   pedida, conciliado con el servidor. S6 (1 h) cerrado por decisión del usuario con los criterios sociales sin

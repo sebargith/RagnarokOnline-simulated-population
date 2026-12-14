@@ -9,7 +9,7 @@ from pathlib import Path
 from agent import social
 from agent.conversation import Talker, prompt, validate_line
 from agent.relations import Relations
-from agent.social import (CHECKIN_S, GREET_COOLDOWN_S, GREET_DEFER_S, IDLE_S, MAX_PER_HOUR, MAX_TURNS, REOPEN_S, RETRY_S,
+from agent.social import (CHECKIN_S, PLAN_OFFLINE_S, GREET_COOLDOWN_S, GREET_DEFER_S, IDLE_S, MAX_PER_HOUR, MAX_TURNS, REOPEN_S, RETRY_S,
                           STALE_S, SocialController, write_request)
 
 
@@ -336,6 +336,92 @@ class PartyChat(Base):
         self.clock.t += RETRY_S
         self.assertEqual(c.step([])['text'], 'Base level 18 now.')
         c.close()
+
+
+class SharedPlan(Base):
+    """R4 (docs/R4_SHARED_PLANS.md): a field proposed over party chat, checked against own options."""
+    def bot(self, me, options=('prt_fild06', 'prt_fild08'), fixture=None):
+        c = SocialController(me, ['Tarin', 'Nilo'], Path(self.tmp.name)/f'{me}-p.json', ignore=['Visitor'], clock=self.clock,
+                             fixture=fixture, field_ids=lambda sample: list(options))
+        c.step([{'type': 'sample', 'connected': True, 'hp': 90, 'hp_max': 100, 'dead': 0, 'map': 'prt_fild08',
+                 'inventory': {'601': 3, '512': 20, '507': 20}, 'zeny': 1000, 't': self.clock.t},
+                {'type': 'party_state', 'joined': True, 'party': 'Nilo group', 'leader': 'Nilo', 'members': ['Nilo', 'Tarin'],
+                 'online': ['Nilo', 'Tarin'], 't': self.clock.t}])
+        c.inflight = None
+        return c
+
+    def line(self, speaker, text):
+        return chat(speaker, text, self.clock.t, channel='party')
+
+    def test_fixture_proposal_agreed_and_applied_on_both_sides(self):
+        nilo = self.bot('Nilo', fixture={'propose': 'prt_fild06'})
+        tarin = self.bot('Tarin')
+        self.clock.t += 1
+        p = nilo.step([])
+        self.assertEqual((p['channel'], p['text']), ('party', "I'm moving to prt_fild06. Hunt there with me?"))
+        self.clock.t += 1
+        nilo.step([self.done(p)])
+        a = tarin.step([self.line('Nilo', p['text'])])
+        self.assertEqual(a['text'], 'Sure, see you at prt_fild06.')
+        self.clock.t += 1
+        tarin.step([self.done(a)])
+        self.assertEqual(tarin.take_plan(), {'field': 'prt_fild06', 'with': 'Nilo'})
+        self.assertIsNone(tarin.take_plan())                       # applied once
+        self.assertEqual(tarin.plan_field(), 'prt_fild06')
+        nilo.step([self.line('Tarin', a['text'])])
+        self.assertEqual(nilo.take_plan(), {'field': 'prt_fild06', 'with': 'Tarin'})   # fixture: the proposer moves too
+        self.assertNotIn('Nilo', tarin.conv)                        # fixed lines are not conversation
+
+    def test_field_outside_own_options_is_refused(self):
+        tarin = self.bot('Tarin', options=('prt_fild08',))
+        r = tarin.step([self.line('Nilo', "I'm moving to moc_fild01. Hunt there with me?")])
+        self.assertEqual(r['text'], "I'll stay where I am for now.")
+        self.clock.t += 1
+        tarin.step([self.done(r)])
+        self.assertIsNone(tarin.take_plan())
+        self.assertIsNone(tarin.plan_field())
+
+    def test_own_move_is_proposed_once_per_cooldown_and_a_refusal_keeps_it_alone(self):
+        nilo = self.bot('Nilo')
+        nilo.propose('prt_fild06')
+        self.clock.t += 1
+        p = nilo.step([])
+        self.assertEqual(p['text'], "I'm moving to prt_fild06. Hunt there with me?")
+        self.clock.t += 1
+        nilo.step([self.done(p)])
+        nilo.step([self.line('Tarin', "I'll stay where I am for now.")])
+        self.assertIsNone(nilo.take_plan())                       # its own move already happened; no plan
+        nilo.propose('prt_fild05')
+        self.clock.t += 60
+        self.assertIsNone(nilo.step([]))                          # within PLAN_COOLDOWN_S of the last proposal
+
+    def test_plan_ends_on_death_there_leaving_or_peer_offline(self):
+        tarin = self.bot('Tarin')
+        tarin.plan = {'field': 'prt_fild06', 'with': 'Nilo', 't': self.clock.t, 'offline': None}
+        tarin.step([{'type': 'died', 'map': 'prt_fild06', 't': self.clock.t}])
+        self.assertIsNone(tarin.plan_field())
+        tarin.plan = {'field': 'prt_fild06', 'with': 'Nilo', 't': self.clock.t, 'offline': None}
+        tarin.step([{'type': 'party_state', 'joined': True, 'party': 'Nilo group', 'leader': 'Nilo',
+                     'members': ['Nilo', 'Tarin'], 'online': ['Tarin'], 't': self.clock.t}])
+        self.clock.t += PLAN_OFFLINE_S + 1
+        tarin.step([])
+        self.assertIsNone(tarin.plan_field())
+        tarin.plan = {'field': 'prt_fild06', 'with': 'Nilo', 't': self.clock.t, 'offline': None}
+        tarin.step([{'type': 'party_state', 'joined': False, 'party': '', 'leader': '', 'members': [], 'online': [],
+                     't': self.clock.t}])
+        self.assertIsNone(tarin.plan_field())
+
+    def test_proposal_waits_while_resting_and_is_not_said_to_nobody(self):
+        nilo = self.bot('Nilo')
+        nilo.step([{'type': 'party_state', 'joined': True, 'party': 'Nilo group', 'leader': 'Nilo',
+                    'members': ['Nilo', 'Tarin'], 'online': ['Nilo'], 't': self.clock.t}])
+        nilo.propose('prt_fild06')
+        self.clock.t += 5
+        self.assertIsNone(nilo.step([]))                          # Tarin offline: nobody to tell
+        self.clock.t += 601
+        nilo.step([{'type': 'party_state', 'joined': True, 'party': 'Nilo group', 'leader': 'Nilo',
+                    'members': ['Nilo', 'Tarin'], 'online': ['Nilo', 'Tarin'], 't': self.clock.t}])
+        self.assertIsNone(nilo.step([]))                          # stale after 10 min: dropped
 
 
 class Party(Base):
