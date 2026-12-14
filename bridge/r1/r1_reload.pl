@@ -11,6 +11,7 @@ use Time::HiRes qw(time);
 use Globals qw(%config);
 use Plugins;
 use Misc ();
+use AI ();
 use R1Log;
 
 use constant POLL_S => 2;
@@ -25,6 +26,9 @@ $hooks = Plugins::addHooks(['mainLoop_post', \&tick]);
 sub tick {
     return if time - $last < POLL_S;
     $last = time;
+    # Never under a running buy/sell/storage sequence: it indexes the buyAuto/sellAuto blocks
+    # it started with, and a reload that removes one crashes OpenKore (seen with a gear refit).
+    return if grep { AI::inQueue($_) } qw(buyAuto sellAuto storageAuto);
     my ($path, $taken) = ("$dir/reload.request", "$dir/reload.taking");
     return unless -e $path && rename($path, $taken);
     open(my $in, '<', $taken) or return;

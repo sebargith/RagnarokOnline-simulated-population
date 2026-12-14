@@ -130,7 +130,7 @@ INSERT IGNORE INTO login(account_id,userid,user_pass,sex,email)
 VALUES({acc},'{c['userid']}','{password}','{spec['sex']}','{key}@localhost');
 INSERT INTO `char`(account_id,char_num,name,class,base_level,job_level,zeny,status_point,skill_point,str,agi,vit,`int`,dex,luk,max_hp,hp,max_sp,sp,last_map,last_x,last_y,save_map,save_x,save_y,sex)
 SELECT {acc},0,'{c['name']}',{CLASS_ID[spec['job']]},{spec['base']},{spec['job_level']},{spec['zeny']},{p['status_point']},{p['skill_point']},
-{st['str']},{st['agi']},{st['vit']},{st['int']},{st['dex']},{st['luk']},40,40,11,11,
+{st['str']},{st['agi']},{st['vit']},{st['int']},{st['dex']},{st['luk']},9999,9999,9999,9999,
 '{START[0]}',{START[1]},{START[2]},'{START[0]}',{START[1]},{START[2]},'{spec['sex']}'
 WHERE NOT EXISTS(SELECT 1 FROM `char` WHERE account_id={acc});
 SET @created = ROW_COUNT();

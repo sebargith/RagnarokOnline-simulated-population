@@ -844,9 +844,12 @@ SP_LOOP_RUN, SP_LOOP_WINDOW_S = 3, 15
 def skill_summary(events):
     """R2 combat skills: own uses on targets per skill id, their damage, the server's refusals by
     cause, and no-SP loops (SP_LOOP_RUN refusals for lack of SP within SP_LOOP_WINDOW_S)."""
-    uses, damage, fails, loops, recent = {}, {}, {}, 0, []
+    uses, damage, fails, loops, recent, self_uses = {}, {}, {}, 0, [], {}
     for e in events:
-        if e['type'] == 'skill' and not e.get('self'):
+        if e['type'] == 'skill' and e.get('self'):  # heals and buffs on itself
+            k = str(e.get('skill_id'))
+            self_uses[k] = self_uses.get(k, 0) + 1
+        elif e['type'] == 'skill':
             k = str(e.get('skill_id'))
             uses[k] = uses.get(k, 0) + 1
             damage[k] = damage.get(k, 0) + e.get('damage', 0)
@@ -858,7 +861,7 @@ def skill_summary(events):
                 if len(recent) == SP_LOOP_RUN:
                     loops += 1
                     recent = []
-    return {'uses': uses, 'damage': damage, 'fails': fails, 'no_sp_loops': loops}
+    return {'uses': uses, 'damage': damage, 'fails': fails, 'no_sp_loops': loops, 'self_uses': self_uses}
 
 
 def lock_map(policy):
@@ -1080,6 +1083,9 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     reason = 'reload_not_applied'; break
                 if done:
                     pending = None
+                elif samples and SUPPLY_AI & set(samples[-1].get('ai', [])):
+                    # r1_reload waits for a buy/sell/storage sequence to end: the wait starts after it.
+                    pending = (pending[0], time.time(), pending[2])
                 elif time.time() - pending[1] > RELOAD_CONFIRM_S:
                     reason = 'reload_unconfirmed'; break
             # Over the kept window only; its first minute lacks context (a trade before it), already checked earlier.

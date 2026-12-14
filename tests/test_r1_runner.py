@@ -98,7 +98,8 @@ class CombatSkills(unittest.TestCase):
                   {'t': 64, 'type': 'skill_fail', 'skill_id': 5, 'cause': 10},
                   sample(70)]
         self.assertEqual(run_r1.summarize(events, LOCK, 0)['skills'],
-                         {'uses': {'5': 2}, 'damage': {'5': 40}, 'fails': {'1': 6, '10': 1}, 'no_sp_loops': 1})
+                         {'uses': {'5': 2}, 'damage': {'5': 40}, 'fails': {'1': 6, '10': 1}, 'no_sp_loops': 1,
+                          'self_uses': {'8': 1}})
 
 
 class Refit(unittest.TestCase):
