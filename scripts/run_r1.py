@@ -865,6 +865,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                    if k in ('equipment', 'builds', 'size_fix', 'monsters', 'fields')}
     gear_loaded, gear_refit_t = last_gear_buy(p['gear']), 0
     tail, gpu_last, gpu_t = EventTail(p['events'], started, EVENTS_WINDOW_S), None, -GPU_EVERY_S
+    gpu_busy_s, gpu_busy_since = 0.0, None  # time over GPU_MAX: the chat model is off meanwhile
     social, social_seen, social_log = social_controller(runtime), 0, []
     meet_seen = meet_key(active_meet(runtime))
     if social:
@@ -899,8 +900,15 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
             sample.update(gpu_used_mib=gpu_last, t=time.time()); res.append(sample)
             if sample['ram_available'] < ram_min:
                 reason = 'ram_guard'; break
-            if sample['gpu_used_mib'] is not None and sample['gpu_used_mib'] >= GPU_MAX:
-                reason = 'gpu_guard'; break
+            # GPU over the shared limit (e.g. another app): keep playing without the chat model, which is the
+            # only GPU user here; never stop for it (user decision 2026-12-14). It comes back once below.
+            busy = sample['gpu_used_mib'] is not None and sample['gpu_used_mib'] >= GPU_MAX
+            if busy and gpu_busy_since is None:
+                gpu_busy_since = time.time()
+            elif not busy and gpu_busy_since is not None:
+                gpu_busy_s, gpu_busy_since = gpu_busy_s + time.time() - gpu_busy_since, None
+            if social:
+                social.gpu_busy = busy
             events = tail.poll()
             deaths = [e for e in events if e['type'] == 'died' and e['t'] > time.time() - DEATH_WINDOW_S]
             if len(deaths) >= DEATHS_MAX:
@@ -1053,6 +1061,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     gpu = [r['gpu_used_mib'] for r in res if r['gpu_used_mib'] is not None]
     out['refit_requests'] = refit_log
     out['social_requests'] = social_log
+    out['gpu_busy_s'] = round(gpu_busy_s + (time.time() - gpu_busy_since if gpu_busy_since is not None else 0))
     out['social_stats'] = (dict(social.stats, audience_only=social.AUDIENCE_ONLY)
                            if social and isinstance(getattr(social, 'stats', None), dict) else None)
     out['progress'] = progress_report(runtime, started, lock, events)

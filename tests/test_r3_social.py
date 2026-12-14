@@ -907,6 +907,19 @@ class Observation(Base):
         self.assertEqual(len(self.service.calls), 1)
 
 
+class GpuBusy(Base):
+    audience_only = True
+
+    def test_a_busy_gpu_means_quiet_replies_even_when_watched(self):
+        self.c.close()
+        self.c = c = self.controller(talker=True)
+        c.observed, c.gpu_busy = (lambda: True), True
+        r = c.step([seen('Tarin', self.clock.t), chat('Tarin', 'Base level 9 now.', self.clock.t)])
+        self.assertIn('say', r['action'])
+        self.assertEqual(self.service.calls, [])
+        self.assertEqual(c.stats['quiet'], 1)
+
+
 class Privacy(Base):
     def test_no_prompt_carries_the_other_bots_memory(self):
         nilo = self.controller(talker=True, me='Nilo')

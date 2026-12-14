@@ -281,11 +281,13 @@ class GpuCadence(unittest.TestCase):
         self.assertEqual(sum(asked), 3)  # t=10, 70, 130 of 18 ticks
         self.assertEqual(out['resources']['gpu_used_mib'], [1000, 1000])
 
-    def test_gpu_guard_acts_on_the_kept_reading(self):
+    def test_gpu_over_the_limit_keeps_playing_without_the_model(self):
         w = World(self)
         w.resources = lambda pid, gpu=True: {'ram_available': 8 * 2**30, 'gpu_used_mib': run_r1.GPU_MAX if gpu else None,
                                              'client_ws': 1, 'cpu_s': None}
-        self.assertEqual(w.watch(60)['stop_reason'], 'gpu_guard')
+        out = w.watch(60)
+        self.assertEqual(out['stop_reason'], 'time_budget')   # never stopped for the GPU
+        self.assertGreater(out['gpu_busy_s'], 0)
 
 
 class Facts(unittest.TestCase):

@@ -379,7 +379,9 @@ def main():
     base = [PY, str(ROOT/'scripts/run_r1.py')]
     started = time.time()
     report = {'goal': args.goal, 'meet': args.meet, 'started': started, 'steps': []}
-    if args.goal in ('conversation', 'party', 'deal', 'sale', 'plan'):  # a party needs a peer that talked: replies need the model
+    from agent.social import SocialController
+    if args.goal in ('conversation', 'party', 'deal', 'sale', 'plan') and not SocialController.AUDIENCE_ONLY:
+        # model for every reply (old mode): load it before the bots start; with an audience rule it loads on demand
         report['chat_model_load_s'] = warm_chat_model()
     fixture_path = runtime/'shared/r3-fixture.json'
     if args.fixture:

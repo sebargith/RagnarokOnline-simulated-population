@@ -161,6 +161,7 @@ class SocialController:
                  ledger=None, server_count=None, fixture=None, field_ids=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
         self.observed = observed  # () -> the user is watching this bot now (agent/observed.py)
+        self.gpu_busy = False  # the GPU is over the shared limit: no model drafts meanwhile (supervisor sets it)
         self.stats = {'drafts': 0, 'drafts_observed': 0, 'quiet': 0}  # model requests vs fixed replies (Result 1)
         self.fixture = fixture or {}  # declared test adjustments (r3_pair), never game facts
         self.ledger, self.server_count = ledger, server_count  # deals: own journal and own saved-count reader
@@ -730,7 +731,7 @@ class SocialController:
                     if now - due > STALE_S or peer in self.ignore:
                         continue
                     channel = c.get('channel', 'public')
-                    if not (self.talker and (self.audience(channel) or not self.AUDIENCE_ONLY)):
+                    if not (self.talker and not self.gpu_busy and (self.audience(channel) or not self.AUDIENCE_ONLY)):
                         text = self.quiet_reply(peer, c)
                         if text is None:
                             self._close(peer)
