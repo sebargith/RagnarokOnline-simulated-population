@@ -15,6 +15,9 @@ Actualizado: 2026-12-12 (Claude).
 Sela (R5, 2026-12-13): cuenta `r5novice` 2000032, char 150008, `runtime/r1-sela/`, puerto 8774; novata creada solo con
 INSERT (Knife, Cotton Shirt, guardado en Prontera, ajuste declarado). Tras R5: Novice Base 9, cliente detenido.
 
+Personajes de prueba (2026-12-22): Lia, Acolyte 25/20, `runtime/r1-lia/`, puerto 8775; Bram, Archer 25/20,
+`runtime/r1-bram/`, puerto 8776. Tarin está en 20/13, Nilo en 21/14 y Sela en Novice 11/8 (2026-12-14).
+
 Tarin y Nilo cambiaron de clase con `first_job` (`completed/job_changed`, confirmado por el servidor).
 
 ## Qué corre y cómo

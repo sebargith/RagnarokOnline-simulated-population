@@ -812,6 +812,8 @@ def summarize(events, lock_map, started=None):
             lost = amount - b['inventory'].get(item, 0)
             if any(a['t'] - 5 <= t <= b['t'] + 5 and g == int(item) for t, g in gifts):
                 continue  # R3 gift through r1_act, reconciled by the social controller
+            if int(item) == build_r1_profile.ARROW and int(item) in (a.get('equipped') or []):
+                continue  # an archer shoots its worn arrows
             if lost > 0 and not (int(item) in CONSUMED and (int(item) != 601 or any(a['t'] <= t <= b['t'] + 5 for t in teleports))):
                 unexpected.append({'t': b['t'], 'kind': 'inventory_loss', 'item': int(item), 'amount': lost, 'map': b['map']})
     hours = span / 3600 if span else 0

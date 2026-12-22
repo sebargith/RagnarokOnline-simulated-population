@@ -196,4 +196,14 @@ el usuario mire una conversación en el panel.
 
 **Mejora siguiente:** más SP para más Bash (INT en la build, pociones de SP o descanso por SP).
 
+## 7. Resultado 3: resultado (2026-12-22)
 
+**Hecho**, con personajes creados directamente en la BD (`scripts/create_test_character.py`) y pruebas cortas, por decisión del usuario.
+- **Lia (Acolyte 25/20), 5 min:** 27 kills, 0 muertes; Heal y Blessing usados sobre sí misma.
+- **Bram (Archer 25/20), 4 min:** 44 kills, 0 muertes, 0 desconexiones; arco y flechas puestos; 2 Double Strafe, 664 de daño, 0 rechazos.
+- **Límite de Bram:** SP máx. 61 y uso solo con SP > 25 %, así que casi todo su daño es ataque normal.
+- **Corregido:** cierre de OpenKore por recarga durante `buyAuto`; arco cambiado por daga; flechas sin equipar; flechas
+  disparadas contadas como `inventory_loss`.
+
+**No demostrado:** los cambios de clase a Acolyte y Archer con el Job Changer, los 15 min por clase, la compra
+automática de flechas y el generador de personajes con semilla.

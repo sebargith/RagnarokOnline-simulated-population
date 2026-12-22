@@ -47,6 +47,13 @@ class Summary(unittest.TestCase):
         self.assertEqual(sorted(kinds), ['inventory_loss', 'inventory_loss', 'npc_dialog_outside_supply',
                                          'zeny_change_outside_supply'])
 
+    def test_worn_arrows_shot_are_expected(self):
+        def loss(equipped):
+            events = [{**sample(t, inv={'1750': n}), 'equipped': equipped} for t, n in ((0, 100), (5, 98))]
+            return [u['kind'] for u in run_r1.summarize(events, LOCK, 0)['unexpected']]
+        self.assertEqual(loss([1701, 1750]), [])
+        self.assertEqual(loss([1701]), ['inventory_loss'])
+
     def test_zeny_moved_by_a_trade_is_expected(self):
         # live E5: the 42 z of a sale stopped both supervisors as 'zeny_change_outside_supply'
         events = [sample(0), {'t': 30, 'type': 'deal_result', 'result': 'complete'},

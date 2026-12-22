@@ -54,12 +54,14 @@ del panel con Gemma quedó inconclusa (se mide con observed_samples). Encuentro:
 Resultado 2 HECHO (2026-12-14; EXTERNAL_REVIEW §6): Bash por attackSkillSlot solo si está aprendida y con SP > 30 %;
 el descanso por HP espera SP 50 %; eventos skill/skill_fail; refit al aprender; `--no-skills`. En vivo: Tarin 14 usos,
 0 rechazos/bucles/muertes. El usuario cortó el A/B: no se mide exp/h ("si pega más fuerte mata más rápido"), sin pruebas largas.
-Resultado 3 EN CURSO (2026-12-14): personajes de prueba creados directo en la BD con scripts/create_test_character.py:
+Resultado 3 HECHO (2026-12-22; EXTERNAL_REVIEW §7): personajes de prueba creados directo en la BD con scripts/create_test_character.py:
 Lia (Acolyte 25/20, cuenta 2000033, puerto 8775, r1-lia) y Bram (Archer 25/20, 2000034, 8776, r1-bram); políticas
 config/r1-policy-lia.json y -bram.json. Lia probada 5 min: Heal y Blessing usados, 27 muertes de monstruos, 0 muertes.
 Bram: arreglados el cierre de OpenKore por recarga durante buyAuto, el arco cambiado por daga (build solo Bow) y las
-flechas sin equipar (r1_equip_arrow). FALTA: prueba corta de Bram (Double Strafe con flechas equipadas); el usuario
-la paró antes de terminar. Después: Resultado 4 (flota de 5).
+flechas sin equipar (r1_equip_arrow). Bram probado 4 min:
+44 kills, 2 Double Strafe, flechas puestas, 0 muertes. Siguiente: Resultado 4 (flota de 5): lanzador escalonado y vista de
+flota; un solo grupo basta (tope 12), empezar sin grupo porque el líder pasa a ser Bram (primer nombre). Servidor arrancado
+el 2026-12-22 (allow de packet_conf ya cargado).
 Ahora no hay grupo; los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
