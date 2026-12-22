@@ -33,7 +33,7 @@ sub tick {
     $last = time;
     return unless $net && $net->getState == Network::IN_GAME && $char && $field && !$char->{dead};
     return unless $char->inventory->isReady && $char->{equipment};
-    return unless AI::isIdle || AI::is(qw(route mapRoute attack sitAuto items_take take));
+    return unless AI::isIdle || AI::is(qw(route mapRoute follow attack sitAuto items_take take));
     my (%asked, %planned, %used);
     for my $slot (sort keys %equipSlot_rlut) {
         my $id = $config{"r1_equip_$slot"} // '';

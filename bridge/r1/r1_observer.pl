@@ -8,7 +8,7 @@ package R1Observer;
 use strict;
 use warnings;
 use Time::HiRes qw(time);
-use Globals qw($char $field $net @ai_seq $accountID);
+use Globals qw($char $field $net @ai_seq $accountID $playersList);
 use Plugins;
 use Network;
 use AI ();
@@ -50,9 +50,11 @@ $hooks = Plugins::addHooks(
     # and the server's refusals (cause 1 = not enough SP).
     ['packet_skilluse', sub { my $h = $_[1];
         return unless defined $h->{sourceID} && $accountID && $h->{sourceID} eq $accountID;
+        my $player = defined $h->{targetID} && $h->{targetID} ne $accountID && $playersList
+            ? $playersList->getByID($h->{targetID}) : undef;
         event(skill => {skill_id => 0 + ($h->{skillID} // 0), damage => 0 + ($h->{damage} // 0),
             self => (defined $h->{targetID} && $h->{targetID} eq $accountID) ? 1 : 0,
-            sp => 0 + ($char->{sp} // 0)}) }],
+            ($player ? (player => $player->{name} // '?') : ()), sp => 0 + ($char->{sp} // 0)}) }],
     ['packet_skillfail', sub { my $h = $_[1];
         event(skill_fail => {skill_id => 0 + ($h->{skillID} // 0), cause => 0 + ($h->{cause} // 0),
             sp => $char ? 0 + ($char->{sp} // 0) : 0}) }],
@@ -68,6 +70,12 @@ sub skills {  # learned skills: handle -> level
     return {map { $_ => 0 + $s->{$_}{lv} } grep { ref $s->{$_} && $s->{$_}{lv} } keys %$s};
 }
 
+sub party_hp {  # what the client knows of the online members' HP: name -> [hp, max]; empty until the server tells
+    my $users = $char->{party} && $char->{party}{joined} ? $char->{party}{users} || {} : {};
+    return {map { ($_->{name} // '?') => [0 + ($_->{hp} // 0), 0 + $_->{hp_max}] }
+        grep { $_->{online} && $_->{hp_max} } map { $users->{$_} } grep { $_ ne $accountID } keys %$users};
+}
+
 sub level {
     return {} unless $char;
     return {base => 0 + ($char->{lv} // 0), exp => 0 + ($char->{exp} // 0), exp_max => 0 + ($char->{exp_max} // 0),
@@ -81,7 +89,7 @@ sub sample {
     $inventory{$_->{nameID}} += $_->{amount} for @{$char->inventory->getItems};
     return {connected => 1, map => map_name(), x => 0 + $char->{pos_to}{x}, y => 0 + $char->{pos_to}{y},
      hp => 0 + ($char->{hp} // 0), hp_max => 0 + ($char->{hp_max} // 0),
-     sp => 0 + ($char->{sp} // 0), sp_max => 0 + ($char->{sp_max} // 0), skills => skills(), dead => $char->{dead} ? 1 : 0,
+     sp => 0 + ($char->{sp} // 0), sp_max => 0 + ($char->{sp_max} // 0), party_hp => party_hp(), skills => skills(), dead => $char->{dead} ? 1 : 0,
      sitting => $char->{sitting} ? 1 : 0, zeny => zeny(), weight => 0 + ($char->{weight} // 0),
      weight_max => 0 + ($char->{weight_max} // 0), points_free => 0 + ($char->{points_free} // 0),
      points_skill => 0 + ($char->{points_skill} // 0), job_id => 0 + ($char->{jobID} // 0),

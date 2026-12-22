@@ -207,3 +207,22 @@ el usuario mire una conversación en el panel.
 
 **No demostrado:** los cambios de clase a Acolyte y Archer con el Job Changer, los 15 min por clase, la compra
 automática de flechas y el generador de personajes con semilla.
+
+## 8. Resultados 4 y 5 (2026-12-22)
+
+**Resultado 4, flota de 5:** `scripts/fleet.py run|stop` arranca de forma escalonada, vigila y resume; el panel suma la flota.
+- **En vivo, ~5 min (cortada por el usuario: prueba demasiado básica):** 5 bots juntos el 100 % del tiempo, 184 kills,
+  0 muertes y 0 desconexiones. No hubo 30 min ni 1 h, y no quedó medida de RAM.
+- Un solo grupo (tope 12). Un bot solo en un grupo viejo lo abandona para que el líder pueda invitarlo (Nilo lo hizo en vivo).
+
+**Resultado 5, primera parte: Lia cura, bendice y sigue.**
+- **Curar y bendecir:** regla `party_skill` → `partySkill` de OpenKore, a 8 casillas. Heal si el compañero baja del 70 %;
+  Blessing e Increase AGI con SP > 60 %.
+- **Seguir:** regla `follow_member` → plugin `r1_follow`. Sigue al primero de Tarin, Nilo o Bram que esté en su grupo y en su
+  campo; si no hay nadie, caza sola.
+- **En vivo:** Lia cruzó 96 casillas hasta Bram y se quedó cerca; Blessing y AGI sobre él; un Heal lo llevó de 150 a 360 HP
+  (herido a propósito en la BD). 0 muertes.
+- **Límite:** el cliente no conoce el HP de un compañero hasta que cambia una vez; antes de eso no lo cura.
+
+**Falta del Resultado 5:** curas en caza normal con Tarin y Nilo en el grupo (no llegaron a entrar), atacar al mismo objetivo,
+memoria episódica, respuestas con personalidad sin modelo y ocupación de mapas.

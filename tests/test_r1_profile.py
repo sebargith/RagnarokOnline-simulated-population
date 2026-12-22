@@ -133,6 +133,20 @@ class CombatSkills(unittest.TestCase):
         self.assertIn('attackSkillSlot SM_BASH {\n\tsp > 30%\n', text)
         self.assertEqual(r1.skill_handles(self.policy({'SM_BASH': 2})), ['SM_BASH'])
 
+    def test_party_heal_buffs_and_follow(self):
+        lia = json.loads((ROOT/'config/r1-policy-lia.json').read_text(encoding='utf-8'))
+        result = r1.translate(lia, TABLES)
+        slots = {h: k for n, h, k in result['blocks'] if n == 'partySkill'}
+        self.assertEqual(slots['AL_HEAL'], {'sp': '> 15%', 'notWhileSitting': '1', 'target_timeout': '3',
+                                            'target_hp': '< 70%'})
+        self.assertEqual(slots['AL_BLESSING']['target_whenStatusInactive'], 'EFST_BLESSING')
+        self.assertEqual((result['config']['r1_follow'], result['gaps']), ('Tarin,Nilo,Bram', []))
+        lia['character']['skills'] = {}
+        self.assertFalse([b for b in r1.translate(lia, TABLES)['blocks'] if b[0] == 'partySkill'])
+        text = r1.render(result, TEMPLATE + 'partySkill {\n\tlvl\n}\n')['config.txt']
+        self.assertEqual(text.count('partySkill A'), 3)
+        self.assertNotIn('partySkill {', text)
+
     def test_rest_lasts_until_sp_refills(self):
         c = r1.translate(self.policy(None), TABLES)['config']
         self.assertEqual((c['sitAuto_sp_lower'], c['sitAuto_sp_upper']), ('0', '50'))

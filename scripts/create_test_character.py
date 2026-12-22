@@ -30,7 +30,16 @@ SPECS = {
                 {'id': 'buff_blessing', 'on': 'status_missing', 'requires': {'sp_above_pct': 40},
                  'do': {'self_skill': 'AL_BLESSING', 'status': 'EFST_BLESSING'}},
                 {'id': 'buff_agi', 'on': 'status_missing', 'requires': {'sp_above_pct': 40},
-                 'do': {'self_skill': 'AL_INCAGI', 'status': 'EFST_INC_AGI'}}]},
+                 'do': {'self_skill': 'AL_INCAGI', 'status': 'EFST_INC_AGI'}},
+                # R5 cooperation: near a party member, heal it and share the buffs
+                {'id': 'heal_party', 'on': 'member_hp_below', 'value': 70, 'requires': {'sp_above_pct': 15},
+                 'do': {'party_skill': 'AL_HEAL'}},
+                {'id': 'bless_party', 'on': 'status_missing', 'requires': {'sp_above_pct': 60},
+                 'do': {'party_skill': 'AL_BLESSING', 'status': 'EFST_BLESSING', 'every_s': 120}},
+                {'id': 'agi_party', 'on': 'status_missing', 'requires': {'sp_above_pct': 60},
+                 'do': {'party_skill': 'AL_INCAGI', 'status': 'EFST_INC_AGI', 'every_s': 120}},
+                {'id': 'follow_party', 'on': 'member_on_field',
+                 'do': {'follow_member': ['Tarin', 'Nilo', 'Bram']}}]},
     'bram': {'account': 2000034, 'job': 'Archer', 'build': 'novice-archer', 'sex': 'M', 'base': 25, 'job_level': 20,
              'zeny': 3000, 'items': [(1701, 1, 34), (2301, 1, 16), (1750, 2000, 32768), (512, 40, 0), (601, 3, 0)],
              'rules': [

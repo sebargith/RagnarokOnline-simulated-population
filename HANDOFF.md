@@ -62,7 +62,12 @@ flechas sin equipar (r1_equip_arrow). Bram probado 4 min:
 44 kills, 2 Double Strafe, flechas puestas, 0 muertes. Siguiente: Resultado 4 (flota de 5): lanzador escalonado y vista de
 flota; un solo grupo basta (tope 12), empezar sin grupo porque el líder pasa a ser Bram (primer nombre). Servidor arrancado
 el 2026-12-22 (allow de packet_conf ya cargado).
-Grupos en la BD (2026-12-22): «Nilo group» (solo Nilo) y «Bram group» (solo Bram); disolver el de Nilo antes de la flota. Los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
+Resultado 4 HECHO y 5 EN CURSO (2026-12-22; EXTERNAL_REVIEW §8): `scripts/fleet.py run --runtime ../runtime [--bots a,b]`
+(y `stop`); Lia cura y bendice al grupo (`party_skill`) y sigue a un compañero en su campo (`follow_member`, r1_follow).
+Verificado en vivo con Bram. FALTA: meter a Tarin y Nilo en «Bram group» (Bram invita al hablar con ellos; editar party_id en
+la BD no sirve con el char-server encendido, guarda el grupo en memoria) y ver curas en caza normal; después, asistencia en
+combate y respuestas con personalidad sin modelo.
+Grupos en la BD (2026-12-22): «Bram group» (Bram y Lia). Los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
 docs/CURRENT_STATE.md; docs/ROADMAP.md; docs/ARCHITECTURE.md; docs/research/AUDIT-2026-12.md.

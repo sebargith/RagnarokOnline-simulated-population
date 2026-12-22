@@ -623,6 +623,17 @@ class Party(Base):
         r = self.c.step([self.state(t), seen('Tarin', t)])
         self.assertEqual(r['action'], 'party_create')
 
+    def test_leaves_an_old_party_only_when_alone_in_it(self):
+        # Result 4: a new first name (Bram) became the leader while Nilo was still alone in 'Nilo group'
+        self.c.peers = {'Bram', 'Tarin'}
+        t = self.clock.t
+        self.assertEqual(self.c.step([self.state(t, ['Nilo'], 'Nilo')])['action'], 'party_leave')
+        self.c.inflight = None
+        self.assertIsNone(self.c._party_step(t + 1))  # not repeated at once
+        self.c.party_tried.clear()
+        self.c.party = self.state(t, ['Nilo', 'Tarin'], 'Nilo')
+        self.assertIsNone(self.c._party_step(t + 2))
+
     def test_no_invite_without_known_membership_or_as_a_plain_member(self):
         t = self.clock.t
         self.c.step([seen('Tarin', t), chat('Tarin', 'Hi Nilo!', t)])

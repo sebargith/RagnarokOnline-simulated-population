@@ -58,6 +58,36 @@ print "ok\n";
 """
 
 
+FOLLOW_CHECK = r"""
+BEGIN { package Plugins; sub register {} sub addHooks { 1 } sub delHooks {} $INC{'Plugins.pm'} = 1; }
+do $ENV{R1_FOLLOW} or die "load: $@ $!";
+package main;
+$Globals::accountID = 'me';
+my $want = 'Tarin, Nilo,Bram';
+my %p = (me => {name => 'Lia', online => 1, map => 'f.gat'}, t => {name => 'Tarin', online => 1, map => 'prontera.gat'},
+    n => {name => 'Nilo', online => 0, map => 'f.gat'}, b => {name => 'Bram', online => 1, map => 'f.gat'},
+    x => {name => 'Stranger', online => 1, map => 'f.gat'});
+sub is { die "$_[2]: got '$_[0]'\n" unless $_[0] eq $_[1] }
+is(R1Follow::choose($want, \%p, 'f', ''), 'Bram', 'only one here');
+$p{n}{online} = 1;
+is(R1Follow::choose($want, \%p, 'f', ''), 'Nilo', 'order of preference');
+is(R1Follow::choose($want, \%p, 'f', 'Bram'), 'Bram', 'keeps a valid target');
+$p{b}{map} = 'prontera.gat';
+is(R1Follow::choose($want, \%p, 'f', 'Bram'), 'Nilo', 'the target left the field');
+is(R1Follow::choose($want, {me => $p{me}, x => $p{x}}, 'f', ''), '', 'nobody wanted');
+is(R1Follow::choose(undef, \%p, 'f', ''), '', 'no rule');
+print "ok\n";
+"""
+
+
+class Follow(unittest.TestCase):
+    def test_choice_of_the_member_to_follow(self):
+        env = dict(os.environ, R1_OBSERVER_DIR=str(ROOT), R1_FOLLOW=str(ROOT/'bridge/r1/r1_follow.pl'))
+        r = subprocess.run([perl(), f'-I{OPENKORE/"src"}', f'-I{OPENKORE/"src/deps"}', f'-I{ROOT/"bridge/lib"}',
+                            '-e', FOLLOW_CHECK], capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, 'ok'), r.stderr[-2000:])
+
+
 class Live(unittest.TestCase):
     def test_route_walk_reads_without_touching_the_ai_queue(self):
         # Regression: walking the loop alias into ST_subtask replaced OpenKore's queued route

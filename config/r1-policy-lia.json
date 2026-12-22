@@ -178,6 +178,52 @@
       }
     },
     {
+      "id": "heal_party",
+      "on": "member_hp_below",
+      "value": 70,
+      "requires": {
+        "sp_above_pct": 15
+      },
+      "do": {
+        "party_skill": "AL_HEAL"
+      }
+    },
+    {
+      "id": "bless_party",
+      "on": "status_missing",
+      "requires": {
+        "sp_above_pct": 60
+      },
+      "do": {
+        "party_skill": "AL_BLESSING",
+        "status": "EFST_BLESSING",
+        "every_s": 120
+      }
+    },
+    {
+      "id": "agi_party",
+      "on": "status_missing",
+      "requires": {
+        "sp_above_pct": 60
+      },
+      "do": {
+        "party_skill": "AL_INCAGI",
+        "status": "EFST_INC_AGI",
+        "every_s": 120
+      }
+    },
+    {
+      "id": "follow_party",
+      "on": "member_on_field",
+      "do": {
+        "follow_member": [
+          "Tarin",
+          "Nilo",
+          "Bram"
+        ]
+      }
+    },
+    {
       "id": "heal",
       "on": "hp_below",
       "value": 35,

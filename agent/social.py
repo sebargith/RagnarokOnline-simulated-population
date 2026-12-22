@@ -395,6 +395,9 @@ class SocialController:
                 return self._party_act('party_reply', 'invite', now, party=inv['party'], accept=accept)
         if self.party is None:
             return None  # membership unknown yet
+        if (self.in_party() and self.party.get('members') == [self.me] and self.party.get('party') != party_name(self.leader())
+                and now - self.party_tried.get('leave', -CREATE_RETRY_S) >= CREATE_RETRY_S):
+            return self._party_act('party_leave', 'leave', now)  # alone in an old party: it would block the leader's invite
         for peer in sorted(self.peers):
             if self.me != self.leader() or peer in self.ignore or peer not in self.present or self.in_party(peer):
                 continue

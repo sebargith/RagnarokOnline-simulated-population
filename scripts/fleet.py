@@ -1,0 +1,189 @@
+"""Run several bots at once (Result 4): staggered start, one supervisor (run_r1 watch) per bot, one health
+line a minute and a single report. Each bot keeps its own supervisor, memory and guards; this only launches,
+observes and stops them.
+
+    python scripts/fleet.py run --runtime <runtime> --seconds 1800
+    python scripts/fleet.py stop --runtime <runtime>        # after an interrupted run
+"""
+import argparse
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts import run_r1  # noqa: E402
+from agent.deals import UNRESOLVED  # noqa: E402
+
+BASE = [sys.executable, str(ROOT/'scripts/run_r1.py')]
+POLL_S, STATUS_S, STALE_S = 5, 60, 20  # a bot is in game while its newest sample is at most STALE_S old
+STAGGER_S = 5
+STOP_WAIT_S = 90
+
+
+def bot_dir(runtime, bot):
+    return runtime/run_r1.CHARACTERS[bot]['dir']
+
+
+def in_game(events, now):
+    s = next((e for e in reversed(events) if e['type'] == 'sample'), None)
+    return bool(s and s.get('connected') and now - s['t'] <= STALE_S)
+
+
+def health(by_bot, now):
+    """One status row: who is in game, kills, deaths and disconnects so far, by bot."""
+    count = {k: {b: sum(1 for e in ev if e['type'] == t) for b, ev in by_bot.items()}
+             for k, t in (('kills', 'kill'), ('deaths', 'died'), ('disconnects', 'disconnected'))}
+    return {'in_game': sorted(b for b, ev in by_bot.items() if in_game(ev, now)), 'kills': count['kills'],
+            'deaths': sum(count['deaths'].values()), 'disconnects': sum(count['disconnects'].values())}
+
+
+def together_share(by_bot, start, end, step=10):
+    """Share of [start, end] with every bot in game at once, from their own samples."""
+    times = {b: [e['t'] for e in ev if e['type'] == 'sample' and e.get('connected')] for b, ev in by_bot.items()}
+    points = [start + i * step for i in range(int((end - start) // step) + 1)] if end > start else []
+    if not points:
+        return None
+    ok = sum(all(any(0 <= p - t <= STALE_S for t in ts) for ts in times.values()) for p in points)
+    return round(ok / len(points), 3)
+
+
+def parties(by_bot):
+    """The last party each bot reported (the server's view): party name -> members of the fleet's reports."""
+    out = {}
+    for ev in by_bot.values():
+        s = next((e for e in reversed(ev) if e['type'] == 'party_state'), None)
+        if s and s.get('joined'):
+            out[s['party']] = sorted(set(out.get(s['party'], [])) | set(s.get('members', ())))
+    return out
+
+
+def open_deals(runtime, bot):
+    """Deals the bot's ledger has not reconciled yet."""
+    path = bot_dir(runtime, bot)/'deals.sqlite'
+    if not path.exists():
+        return 0
+    db = sqlite3.connect(f'file:{path.as_posix()}?mode=ro', uri=True)
+    try:
+        return db.execute('SELECT COUNT(*) FROM deal WHERE status IN (?, ?)', UNRESOLVED).fetchone()[0]
+    finally:
+        db.close()
+
+
+def step(runtime, bot, command, *extra):
+    r = subprocess.run(BASE + [command, '--runtime', str(runtime), '--character', bot, *extra],
+                       capture_output=True, text=True, timeout=180, cwd=ROOT)
+    if r.returncode:
+        raise RuntimeError(f'{bot} {command} failed: {(r.stdout + r.stderr).strip()[-400:]}')
+
+
+def stop_all(runtime, bots):
+    """Stop every bot still registered, whatever happened to its supervisor; returns the errors."""
+    errors = []
+    for bot in bots:
+        if (bot_dir(runtime, bot)/'processes.json').exists():
+            try:
+                step(runtime, bot, 'stop')
+            except (RuntimeError, subprocess.SubprocessError) as e:
+                errors.append(str(e))
+    return errors
+
+
+def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
+    taken = [b for b in bots if (bot_dir(runtime, b)/'processes.json').exists()]
+    if taken:
+        raise SystemExit(f'already registered: {taken}; run "fleet.py stop" first')
+    began = time.time()
+    report = {'bots': bots, 'seconds': seconds, 'began': began, 'launch_s': {}, 'errors': []}
+    watchers, tails, summaries = {}, {}, {}
+    try:
+        for bot in bots:
+            base = bot_dir(runtime, bot)
+            (base/'observer/act.request').unlink(missing_ok=True)  # left by an interrupted run
+            step(runtime, bot, 'prepare')
+            tails[bot] = run_r1.EventTail(base/'observer/events.jsonl', time.time())
+            step(runtime, bot, 'start')
+            summaries[bot] = base/'fleet-summary.json'
+            summaries[bot].unlink(missing_ok=True)
+            with (base/'fleet-watch.log').open('w', encoding='utf-8') as log:
+                watchers[bot] = subprocess.Popen(
+                    BASE + ['watch', '--runtime', str(runtime), '--character', bot, '--seconds',
+                            str(seconds), '--ram-min-gib', str(ram_min_gib), '--summary', str(summaries[bot])],
+                    cwd=ROOT, stdout=log, stderr=log)
+            report['launch_s'][bot] = round(time.time() - began)
+            print(json.dumps({'started': bot, 't': report['launch_s'][bot]}), flush=True)
+            time.sleep(stagger)
+        full = time.time()  # every bot launched
+        shown, ended = 0, set()
+        while len(ended) < len(bots):
+            time.sleep(POLL_S)
+            now = time.time()
+            for bot, w in watchers.items():
+                if bot not in ended and w.poll() is not None:
+                    ended.add(bot)
+                    print(json.dumps({'ended': bot, 't': round(now - began),
+                                      'reason': run_r1.load(summaries[bot], {}).get('stop_reason')}), flush=True)
+            if now - shown >= STATUS_S:
+                shown = now
+                print(json.dumps({'t': round(now - began), **health({b: t.poll() for b, t in tails.items()}, now)}),
+                      flush=True)
+    except KeyboardInterrupt:
+        report['errors'].append('interrupted')
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        report['errors'].append(f'{type(e).__name__}: {e}')
+    finally:
+        report['errors'] += stop_all(runtime, bots)
+        for w in watchers.values():
+            try:
+                w.wait(timeout=STOP_WAIT_S)  # it writes its summary once its client is gone
+            except subprocess.TimeoutExpired:
+                w.kill()
+    by_bot = {b: t.poll() for b, t in tails.items()}
+    each = {b: run_r1.load(p, {}) for b, p in summaries.items()}
+    if len(watchers) == len(bots) and not report['errors']:
+        # from the last launch settled in game to the first planned end
+        first_end = min((s['ended'] for s in each.values() if s.get('ended')), default=full)
+        report['all_in_game_share'] = together_share(by_bot, full + 30, first_end - 15)
+    report['parties'] = parties(by_bot)
+    report['open_deals'] = {b: open_deals(runtime, b) for b in bots}
+    report['bots_report'] = {b: {**{k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'base_exp_per_h',
+                                                          'deaths', 'disconnects', 'unexpected', 'skills', 'maps_visited',
+                                                          'time_share_s', 'social_stats', 'resources')},
+                                 'said': sum(1 for e in by_bot[b] if e['type'] == 'act_done' and e.get('action', 'say') == 'say')}
+                             for b, s in each.items()}
+    report['ended'] = time.time()
+    out = out or runtime/'shared'/f"fleet-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
+    print(json.dumps({k: report.get(k) for k in ('all_in_game_share', 'parties', 'open_deals', 'errors')}
+                     | {'stop_reasons': {b: s.get('stop_reason') for b, s in each.items()}, 'report': str(out)},
+                     ensure_ascii=False), flush=True)
+    return report
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('command', choices=('run', 'stop'))
+    ap.add_argument('--runtime', required=True, type=Path)
+    ap.add_argument('--bots', default=','.join(run_r1.CHARACTERS), help='comma-separated characters (default: all)')
+    ap.add_argument('--seconds', type=int, default=1800)
+    ap.add_argument('--stagger', type=float, default=STAGGER_S, help='seconds between two logins')
+    ap.add_argument('--ram-min-gib', type=float, default=0.5)
+    ap.add_argument('--out', type=Path)
+    args = ap.parse_args()
+    bots = args.bots.split(',')
+    unknown = [b for b in bots if b not in run_r1.CHARACTERS]
+    if unknown or len(set(bots)) < len(bots):
+        ap.error(f'unknown or repeated bots: {unknown or bots}')
+    runtime = args.runtime.resolve()
+    if args.command == 'stop':
+        errors = stop_all(runtime, bots)
+        print(json.dumps({'errors': errors}))
+        return 1 if errors else 0
+    return 1 if fleet(runtime, bots, args.seconds, args.stagger, args.ram_min_gib, args.out)['errors'] else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

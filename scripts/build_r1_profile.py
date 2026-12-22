@@ -227,6 +227,23 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
                 keys['whenStatusInactive'] = do['status']
             blocks.append(('useSelf_skill', handle, keys))
             mapping.setdefault(rid, []).append(f'useSelf_skill {handle}')
+        elif 'party_skill' in do:
+            # R5: heal or buff for party members within 8 cells (OpenKore partySkill), learned skills only.
+            # target_timeout: a buff cast before the member came into view is not seen, so it is not repeated at once.
+            handle = do['party_skill']
+            if handle not in skill_handles(policy):
+                mapping.setdefault(rid, []).append(f'{handle} not learned')
+                continue
+            keys = {'sp': f'> {req.get("sp_above_pct", 0)}%', 'notWhileSitting': '1',
+                    'target_timeout': str(do.get('every_s', 3))}
+            if rule['on'] == 'member_hp_below':
+                keys['target_hp'] = f'< {rule["value"]}%'
+            if do.get('status'):
+                keys['target_whenStatusInactive'] = do['status']
+            blocks.append(('partySkill', handle, keys))
+            mapping.setdefault(rid, []).append(f'partySkill {handle}')
+        elif 'follow_member' in do:
+            emit(rule, r1_follow=','.join(do['follow_member']))  # bridge/r1/r1_follow.pl
         elif 'sit_until_sp' in do:
             # Rest also by SP: a rest (for HP, or for SP below the lower share) lasts until both are refilled.
             emit(rule, sitAuto_sp_lower=str(rule.get('value', 0)), sitAuto_sp_upper=str(do['sit_until_sp']))
@@ -390,16 +407,16 @@ def field_options(policy, tables, danger=None, current=None, history=None):
 
 
 def skill_handles(policy):
-    """Skills of the policy's use_skill/self_skill rules the character has learned (observed facts), in rule order."""
+    """Skills of the policy's use_skill/self_skill/party_skill rules the character has learned (observed facts), in rule order."""
     learned = policy['character'].get('skills') or {}
-    used = [r['do'].get('use_skill') or r['do'].get('self_skill') for r in policy['rules']]
+    used = [r['do'].get('use_skill') or r['do'].get('self_skill') or r['do'].get('party_skill') for r in policy['rules']]
     return [h for h in used if h and learned.get(h, 0) > 0]
 
 
 def render(result, template):
     """Profile files as text. template: the agent config.txt text the live profiles start from."""
     text = template
-    for name in ('useSelf_item', 'buyAuto', 'equipAuto', 'attackSkillSlot', 'useSelf_skill'):  # drop the empty template blocks
+    for name in ('useSelf_item', 'buyAuto', 'equipAuto', 'attackSkillSlot', 'useSelf_skill', 'partySkill'):  # drop the empty template blocks
         text = re.sub(rf'(?m)^{name} {{\n(?:.*\n)*?}}\n', '', text, count=1)
     for key, value in result['config'].items():
         line = f'{key} {value}'

@@ -72,7 +72,7 @@ class ObserverContract(unittest.TestCase):
         text = (ROOT/'bridge/r1/r1_observer.pl').read_text()
         for pattern in (r'messageSender', r'Commands::', r'\bsend\w*\(', r'configModify', r'AI::queue', r'ai_\w+\('):
             self.assertIsNone(re.search(pattern, text), pattern)
-        self.assertEqual(run_r1.PLUGINS, 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_live,raiseStat,raiseSkill')  # m1_bridge never loads
+        self.assertEqual(run_r1.PLUGINS, 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_follow,r1_live,raiseStat,raiseSkill')  # m1_bridge never loads
 
     def test_flee_plugin_only_routes_without_attacking(self):
         text = (ROOT/'bridge/r1/r1_flee.pl').read_text()
@@ -96,6 +96,7 @@ class CombatSkills(unittest.TestCase):
                   {'t': 1, 'type': 'skill', 'skill_id': 5, 'damage': 40, 'self': 0},
                   {'t': 2, 'type': 'skill', 'skill_id': 5, 'damage': 0, 'self': 0},
                   {'t': 3, 'type': 'skill', 'skill_id': 8, 'damage': 0, 'self': 1},  # on itself: not an attack
+                  {'t': 3, 'type': 'skill', 'skill_id': 28, 'damage': 0, 'self': 0, 'player': 'Tarin'},  # a party member healed
                   {'t': 4, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},
                   {'t': 30, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},
                   {'t': 50, 'type': 'skill_fail', 'skill_id': 5, 'cause': 1},  # spread out: no loop
@@ -106,7 +107,7 @@ class CombatSkills(unittest.TestCase):
                   sample(70)]
         self.assertEqual(run_r1.summarize(events, LOCK, 0)['skills'],
                          {'uses': {'5': 2}, 'damage': {'5': 40}, 'fails': {'1': 6, '10': 1}, 'no_sp_loops': 1,
-                          'self_uses': {'8': 1}})
+                          'self_uses': {'8': 1}, 'party_uses': {'28': {'Tarin': 1}}})
 
 
 class Refit(unittest.TestCase):

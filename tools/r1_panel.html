@@ -89,6 +89,7 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
 </style>
 </head>
 <body>
+<p class="muted" id="fleet" style="margin: 0 0 8px"></p>
 <section class="bots" id="bots" aria-label="Bots"></section>
 
 <header>
@@ -418,6 +419,10 @@ function renderStats() {
 
 function renderBots() {
   const now = Date.now() / 1000;
+  const on = botList.filter(b => b.registered && b.last_t && Date.now() / 1000 - b.last_t < 20);
+  const sum = key => on.reduce((n, b) => n + ((b.session || {})[key] || 0), 0);
+  $('fleet').textContent = `Flota: ${on.length} de ${botList.length} en juego`
+    + (on.length ? ` · ${fmt(sum('kills'))} kills · ${fmt(sum('kills_per_h'))} kills/h · ${fmt(sum('deaths'))} muertes` : '');
   $('bots').replaceChildren(...botList.map(b => {
     const el = document.createElement('button'); el.className = 'bot'; el.setAttribute('aria-pressed', String(b.bot === bot));
     const live = b.last_t && now - b.last_t < 20;

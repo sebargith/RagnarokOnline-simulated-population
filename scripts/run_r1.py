@@ -67,7 +67,7 @@ CHARACTERS = {
 }
 WHO = 'tarin'
 NAME, USERID, PORT, CLIENT = 'Tarin', 'p1solo', 8772, 'r1-tarin'
-PLUGINS = 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_live,raiseStat,raiseSkill'
+PLUGINS = 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_follow,r1_live,raiseStat,raiseSkill'
 JOBS = {0: 'Novice', 1: 'Swordman', 3: 'Archer', 4: 'Acolyte'}  # OpenKore jobID -> classes the generator knows skill prefixes for
 RELOAD_CONFIRM_S = 60
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}
@@ -846,11 +846,14 @@ SP_LOOP_RUN, SP_LOOP_WINDOW_S = 3, 15
 def skill_summary(events):
     """R2 combat skills: own uses on targets per skill id, their damage, the server's refusals by
     cause, and no-SP loops (SP_LOOP_RUN refusals for lack of SP within SP_LOOP_WINDOW_S)."""
-    uses, damage, fails, loops, recent, self_uses = {}, {}, {}, 0, [], {}
+    uses, damage, fails, loops, recent, self_uses, party_uses = {}, {}, {}, 0, [], {}, {}
     for e in events:
         if e['type'] == 'skill' and e.get('self'):  # heals and buffs on itself
             k = str(e.get('skill_id'))
             self_uses[k] = self_uses.get(k, 0) + 1
+        elif e['type'] == 'skill' and e.get('player'):  # heals and buffs on another player
+            mine = party_uses.setdefault(str(e.get('skill_id')), {})
+            mine[e['player']] = mine.get(e['player'], 0) + 1
         elif e['type'] == 'skill':
             k = str(e.get('skill_id'))
             uses[k] = uses.get(k, 0) + 1
@@ -863,7 +866,8 @@ def skill_summary(events):
                 if len(recent) == SP_LOOP_RUN:
                     loops += 1
                     recent = []
-    return {'uses': uses, 'damage': damage, 'fails': fails, 'no_sp_loops': loops, 'self_uses': self_uses}
+    return {'uses': uses, 'damage': damage, 'fails': fails, 'no_sp_loops': loops, 'self_uses': self_uses,
+            'party_uses': party_uses}
 
 
 def lock_map(policy):
