@@ -235,10 +235,10 @@ automática de flechas y el generador de personajes con semilla.
   Nunca cuentan como conversación.
 - **Comida:** más de 80 manzanas o 50 hierbas rojas se venden (`keep_max`): 239 manzanas mantenían a Nilo yendo a la ciudad.
 - **En vivo, tres tandas de ~4 min con los cuatro en un grupo:**
-  1. prt_fild06: 103 kills, 0 muertes; campo demasiado fácil para curar o provocar.
+  1. prt_fild06: 103 kills a los 3,5 min, 0 muertes; campo demasiado fácil para curar o provocar.
   2. moc_fild02 (Peco Peco): 4 curas sin preparar a Tarin. Murió por un Sonic Blow de 280 y propuso otro campo; aceptaron los tres.
      Nilo se separó, y de ahí la correa.
-  3. moc_fild02 con correa: 0 muertes, 8 curas a Tarin, 1 Provoke; Bram y Lia volvieron con él tras su teletransporte.
+  3. moc_fild02 con correa: 0 muertes, 7 curas a Tarin, 1 Provoke; Bram y Lia volvieron con él tras su teletransporte.
 - **Puesta en escena:** posición inicial, HP/SP llenos, grupo, Provoke 3 de Tarin y campo fijado con meet.json.
 - **Límites:** la correa no está probada con Nilo (pasó la tercera tanda reponiendo alas); la evaluación no conoce las
   habilidades de los monstruos; los kills suman participaciones, no monstruos distintos.
