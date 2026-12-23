@@ -1,5 +1,5 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-22 por Claude (combate en equipo con roles y avisos hecho).
+Actualizado: 2026-12-23 por Claude (vida cotidiana hecha).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. R3–R5 hechos (3 bots); siguiente: escala y jugabilidad (docs/research/SCALE_PLAN.md,
@@ -68,8 +68,11 @@ Combate en equipo HECHO (2026-12-22): roles, Provoke, correa de seguimiento, fue
 curas y Provoke vistos en caza normal en moc_fild02. FALTA: correa sin probar con Nilo. Editar party_id exige reiniciar el char-server.
 Aprender de los golpes HECHO (2026-12-22): sin tabla previa; `agent/lessons.py` y avisos en el chat (decisión del usuario: que se
 equivoquen y aprendan). Campo y viajes a la ciudad compartidos HECHO: el guía es Tarin (EXTERNAL_REVIEW §8, con sus límites).
-Revisión de cimientos (2026-12-23, docs/research/FOUNDATIONS_REVIEW-2026-12-23.md): se mantiene la base; falta una capa de vida
-(necesidades, metas, ratos en la ciudad), propuesta como siguiente paso antes de los recuerdos. PENDIENTE de aprobación del usuario.
+Revisión de cimientos (2026-12-23, docs/research/FOUNDATIONS_REVIEW-2026-12-23.md): se mantiene la base. Orden aprobado: 1 vida cotidiana
+· 2 recuerdos y opiniones · 3 chat más humano · 4 prueba de multitud en copia aparte · 5 población con horarios.
+Paso 1 HECHO (2026-12-23): `agent/life.py` (cansancio, compañía, ausencias y metas; carácter fijo por nombre; `life.json` por
+bot) y `bridge/r1/r1_life.pl` (ir, sentarse, volver). Límites y resultados en FOUNDATIONS_REVIEW §11. Para probar deprisa:
+`runtime/shared/r3-fixture.json` con `{"Lia": {"life_speed": 20, "life_stay": 60}}` (borrar después). SIGUIENTE: paso 2, con el visto bueno del usuario.
 El usuario habla en español desde el 2026-12-23; prioridad: que los bots se sientan y vivan como jugadores reales.
 Conocido: parar una tanda a mitad de un trato lo deja `pending` y bloquea los siguientes de ese bot (dos veces con Lia, resuelto a mano).
 Arranque de rAthena: si m1.py stop da TimeoutError, los procesos heredaron Ctrl+C ignorado del shell (arrancar tras

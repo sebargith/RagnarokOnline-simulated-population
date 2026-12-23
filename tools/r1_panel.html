@@ -5,7 +5,7 @@
 <title>R1 · Panel</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23257de0%27/%3E%3Cpath d=%27M9 23V9h8a4.5 4.5 0 0 1 0 9h-8m7 0 6 5%27 stroke=%27white%27 stroke-width=%273%27 fill=%27none%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
 <style>
-:root { --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac;
+:root { --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #5b2d9e;
   --surface-0: #f4f4f2; --surface-1: #ffffff; --border: #e2e2de;
   --text-primary: #191919; --text-secondary: #666666;
   --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --accent: #257de0;
@@ -13,7 +13,7 @@
 @media (prefers-color-scheme: dark) {
   :root { color-scheme: dark; --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
     --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced;
-    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; }
+    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #6a45c4; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px 20px; background: var(--surface-0); color: var(--text-primary);
@@ -210,7 +210,7 @@ for (const t of SOCIAL) SHOWN.add(t);
 const CHANNEL = {public: 'público', party: 'grupo', whisper: 'susurro'};
 let offset = -1, events = [], names = {items: {}, monsters: {}}, state = {}, bot = '', botList = [], stats = null, gen = 0;
 const SHARE = [['hunt', 'Cazando', '--c1'], ['rest', 'Descansando', '--c3'], ['travel', 'Viajando', '--c2'],
-  ['supply', 'Abasteciendo', '--c4'], ['dead', 'Muerto', '--c5']];
+  ['supply', 'Abasteciendo', '--c4'], ['dead', 'Muerto', '--c5'], ['leisure', 'Ocio', '--c6']];
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('r1-panel') : null;
 const $ = id => document.getElementById(id);
 const fmt = n => n == null ? '–' : Math.round(n).toLocaleString('es');

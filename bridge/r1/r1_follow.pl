@@ -65,7 +65,7 @@ sub tick {
     $last = time;
     return unless $net && $net->getState == Network::IN_GAME && $char && $field;
     my $map = $field->baseName;
-    my $away = $char->{dead} || $map ne ($config{lockMap} // '')
+    my $away = $char->{dead} || (R1Life->can('active') && R1Life::active()) || $map ne ($config{lockMap} // '')
         || grep { AI::inQueue($_) } qw(buyAuto sellAuto storageAuto);
     my $next = $away || !$char->{party} || !$char->{party}{joined} ? ''
         : choose($config{r1_follow}, $char->{party}{users}, $map, $target);

@@ -317,6 +317,34 @@ print join('|', @done), "\n";
 """
 
 
+LIFE_CHECK = r"""
+BEGIN { package Plugins; our %h; sub register {} sub addHooks { $h{$_->[0]} = $_->[1] for @_; 1 } sub delHooks {} sub callHook {}
+        $INC{'Plugins.pm'} = 1;
+        package Commands; $INC{'Commands.pm'} = 1; sub run { push @main::LOG, $_[0]; $Globals::char->{sitting} = $_[0] eq 'sit' ? 1 : 0 } }
+package FakeNet; sub getState { Network::IN_GAME() }
+package FakeField; our $map = 'prt_fild08'; sub baseName { $map }
+package FakeChar; sub route { push @main::LOG, "route:$_[1],$_[2],$_[3]" }
+package main;
+our (@LOG, %busy);
+do $ENV{R1_LIFE} or die "load: $@ $!";
+my $t = 1000;
+{ no warnings 'redefine';
+  *R1Life::time = sub { $t }; *AI::clear = sub {}; *AI::inQueue = sub { grep { $busy{$_} } @_ }; }
+$Globals::net = bless {}, 'FakeNet'; $Globals::field = bless {}, 'FakeField';
+$Globals::char = bless {pos_to => {x => 5, y => 5}}, 'FakeChar';
+sub step { $t += $_[0] // 2; $Plugins::h{AI_pre}->(); push @LOG, '.' }
+sub held { my %a; $Plugins::h{'AI/lockMap'}->(undef, \%a); $a{return} ? 'held' : 'free' }
+push @LOG, R1Life::stops([{map => 'x;quit', x => 1, y => 1, seconds => 5}]), R1Life::stops([]), held();
+my $go = [{map => 'prontera', x => 150, y => 175, sit => 1, seconds => 30}];
+R1Life::start(R1Life::stops($go)); push @LOG, held();
+step(); $FakeField::map = 'prontera'; $Globals::char->{pos_to} = {x => 150, y => 176};
+step(); step(); step(40); push @LOG, held(), '|';
+R1Life::start(R1Life::stops([{here => 1, sit => 1, seconds => 30}]));
+step(); $busy{attack} = 1; $Globals::char->{sitting} = 0; step(); push @LOG, held();
+print join(' ', @LOG), "\n";
+"""
+
+
 HURT_CHECK = r"""
 BEGIN { package Plugins; our %h; sub register {} sub addHooks { $h{$_->[0]} = $_->[1] for @_; 1 } sub delHooks {}
         $INC{'Plugins.pm'} = 1; }
@@ -428,11 +456,20 @@ class Act(unittest.TestCase):
                          {'action': 'deal_give', 'peer': 'Tarin', 'item': 601, 'amount': 1, 'before': 6, 'after': 5,
                           'result': 'complete'})
 
+    def test_a_pause_walks_sits_and_gives_the_bot_back(self):
+        out, events = self.run_perl(LIFE_CHECK)
+        self.assertEqual(out.strip(), 'bad place no stops free held route:prontera,150,175 . sit . . stand . free | '
+                                      'sit . . free')
+        self.assertEqual([(e['phase'], e.get('why')) for e in events if e['type'] == 'life'],
+                         [('start', None), ('arrived', None), ('end', 'time'),
+                          ('start', None), ('arrived', None), ('end', 'attacked')])
+
     def run_perl(self, script):
         exe = perl()
         with tempfile.TemporaryDirectory() as temp:
             env = dict(os.environ, R1_OBSERVER_DIR=temp, R1_ACT=str(ROOT/'bridge/r1/r1_act.pl'),
-                       R1_OBSERVER=str(ROOT/'bridge/r1/r1_observer.pl'))
+                       R1_OBSERVER=str(ROOT/'bridge/r1/r1_observer.pl'),
+                       R1_LIFE=str(ROOT/'bridge/r1/r1_life.pl'))
             r = subprocess.run([exe, f'-I{OPENKORE/"src"}', f'-I{OPENKORE/"src/deps"}', f'-I{ROOT/"bridge/lib"}',
                                 '-e', script], capture_output=True, text=True, timeout=60, env=env)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])

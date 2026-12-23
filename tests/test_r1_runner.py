@@ -27,7 +27,7 @@ class Summary(unittest.TestCase):
         s = run_r1.summarize(events, LOCK, 0)
         self.assertEqual(s['kills'], 1)
         self.assertEqual(s['base_exp'], 30 + 55 + 5 + 5)  # 95->level up: 5 to cap + 5
-        self.assertEqual(s['time_share_s'], {'hunt': 10, 'rest': 5, 'travel': 5, 'supply': 5, 'dead': 0})
+        self.assertEqual(s['time_share_s'], {'hunt': 10, 'rest': 5, 'travel': 5, 'supply': 5, 'dead': 0, 'leisure': 0})
         self.assertEqual(s['span_s'], 25)
 
     def test_death_recovery_is_measured(self):
@@ -72,7 +72,7 @@ class ObserverContract(unittest.TestCase):
         text = (ROOT/'bridge/r1/r1_observer.pl').read_text()
         for pattern in (r'messageSender', r'Commands::', r'\bsend\w*\(', r'configModify', r'AI::queue', r'ai_\w+\('):
             self.assertIsNone(re.search(pattern, text), pattern)
-        self.assertEqual(run_r1.PLUGINS, 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_follow,r1_live,raiseStat,raiseSkill')  # m1_bridge never loads
+        self.assertEqual(run_r1.PLUGINS, 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_follow,r1_life,r1_live,raiseStat,raiseSkill')  # m1_bridge never loads
 
     def test_flee_plugin_only_routes_without_attacking(self):
         text = (ROOT/'bridge/r1/r1_flee.pl').read_text()

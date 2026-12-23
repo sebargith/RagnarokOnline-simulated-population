@@ -9,6 +9,9 @@
 #   party_invite {"to": "<name>"}   (party leader; that player in view within NEAR_MAX cells)
 #   party_reply  {"party": "<name>", "accept": true|false}  (the pending invite must be from that party)
 #   party_leave  {}
+#   outing       {"stops": [...], "sell": 0|1}  a pause: walk, sit, come back (r1_life.pl)
+#   resume       {}  end the pause now
+#   emote        {"emote": <id>}
 #   town         {}  start OpenKore's own sell/buy trip now (the party goes to town together)
 #   deal_give    {"to": "<name>", "item": <id>, "amount": 1-3, "zeny": 0..ZENY_MAX}
 #                give a consumable: a gift with zeny 0, else a sale paid with exactly that zeny (E5)
@@ -39,7 +42,7 @@ use AI ();
 use Utils ();
 use R1Log;
 
-use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 5, MAX_PER_HOUR => 60, PARTY_PER_HOUR => 12, TOWN_PER_HOUR => 12,
+use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 5, MAX_PER_HOUR => 60, PARTY_PER_HOUR => 12, TOWN_PER_HOUR => 12, EMOTE_PER_HOUR => 40, EMOTE_MAX => 40,
     NEAR_MAX => 9, INVITE_TTL_S => 60, DEAL_PER_HOUR => 6, DEAL_TTL_S => 75, TRADE_RANGE => 2, AMOUNT_MAX => 3,
     INCOMING_GRACE_S => 10, SETTLE_S => 3, ZENY_MAX => 1000};
 # Consumables only (never gear): potions, herbs, fruit, wings.
@@ -47,11 +50,11 @@ my %GIFT = map { $_ => 1 } (501 .. 507, 510 .. 516, 601, 602);
 my %CHANNEL = (public => 'c', party => 'p', whisper => 'pm');
 my %ACTION = (say => \&say, party_create => \&party_create, party_invite => \&party_invite,
     party_reply => \&party_reply, party_leave => \&party_leave, deal_give => \&deal_give,
-    deal_expect => \&deal_expect, town => \&town);
+    deal_expect => \&deal_expect, town => \&town, outing => \&outing, resume => \&resume, emote => \&emote);
 my $NAME = qr/^[^\x00-\x1f\x7f]{1,23}$/;
 
 my $dir = R1Log::dir();
-my ($last, $hooks, %sent, $invite) = (0, undef, (say => [], party => [], deal => [], town => []), undef);
+my ($last, $hooks, %sent, $invite) = (0, undef, (say => [], party => [], deal => [], town => [], emote => []), undef);
 my ($deal, $incoming_at);  # the one deal in progress; when an unexpected request arrived
 
 Plugins::register('r1_act', 'R3 whitelisted social actions on supervisor request', \&unload);
@@ -76,7 +79,8 @@ sub tick {
     my $id = ref $req eq 'HASH' && defined $req->{id} && $req->{id} =~ /^[\w.:-]{1,64}$/ ? $req->{id} : '';
     return fail($id || 'unknown', 'malformed request') unless $id;
     my $run = $ACTION{$req->{action} // ''} or return fail($id, 'action not allowed', $req);
-    my $kind = $req->{action} eq 'say' ? 'say' : $req->{action} =~ /^deal_/ ? 'deal' : $req->{action} eq 'town' ? 'town' : 'party';
+    my $kind = $req->{action} eq 'say' ? 'say' : $req->{action} =~ /^deal_/ ? 'deal' : $req->{action} =~ /^(?:town|outing|resume)$/ ? 'town' : $req->{action} eq 'emote' ? 'emote'
+        : 'party';
     my ($error, $send, %detail) = $run->($req);
     $error ||= limit($kind);
     return fail($id, $error, $req) if $error;
@@ -93,7 +97,7 @@ sub limit {
     @$list = grep { time - $_ < 3600 } @$list;
     return 'rate limit: too soon' if @$list && time - $list->[-1] < MIN_GAP_S;
     return 'rate limit: hourly cap' if @$list >= ($kind eq 'say' ? MAX_PER_HOUR : $kind eq 'deal' ? DEAL_PER_HOUR
-        : $kind eq 'town' ? TOWN_PER_HOUR : PARTY_PER_HOUR);
+        : $kind eq 'town' ? TOWN_PER_HOUR : $kind eq 'emote' ? EMOTE_PER_HOUR : PARTY_PER_HOUR);
     return '';
 }
 
@@ -165,14 +169,45 @@ sub party_leave {
     return ('', sub { $messageSender->sendPartyLeave() }, party => $char->{party}{name} // '');
 }
 
-# The same steps as AI::shouldStartAutoSell, without its weight condition; buyAuto follows by itself.
-sub town {
-    return 'no sell trip in the profile' unless $config{sellAuto} && ($config{sellAuto_npc} // '') ne '';
+# Why no trip or pause can start now, or ''.
+sub cannot_leave {
     return 'not on the hunt field' unless $field->baseName eq ($config{lockMap} // '');
     return 'dead' if $char->{dead};
     return 'deal in progress' if $deal;
-    return 'already on a trip' if grep { AI::inQueue($_) } qw(buyAuto sellAuto storageAuto);
+    return 'already on a trip' if (R1Life->can('active') && R1Life::active())
+        || grep { AI::inQueue($_) } qw(buyAuto sellAuto storageAuto);
     return 'busy fighting' if AI::inQueue('attack');
+    return '';
+}
+
+sub outing {
+    my ($req) = @_;
+    return 'pauses not loaded' unless R1Life->can('start');
+    my $stops = R1Life::stops($req->{stops});
+    return $stops unless ref $stops;
+    my $error = cannot_leave();
+    return $error if $error;
+    return ('', sub { R1Life::start($stops, $req->{sell}) });
+}
+
+sub resume {
+    return 'no pause' unless R1Life->can('active') && R1Life::active();
+    return ('', sub { R1Life::finish('asked') });
+}
+
+sub emote {
+    my ($req) = @_;
+    my $n = $req->{emote} // '';
+    return 'bad emote' unless $n =~ /^\d{1,2}$/ && $n <= EMOTE_MAX;
+    return 'dead' if $char->{dead};
+    return ('', sub { $messageSender->sendEmotion(0 + $n) }, emote => 0 + $n);
+}
+
+# The same steps as AI::shouldStartAutoSell, without its weight condition; buyAuto follows by itself.
+sub town {
+    return 'no sell trip in the profile' unless $config{sellAuto} && ($config{sellAuto_npc} // '') ne '';
+    my $error = cannot_leave();
+    return $error if $error;
     return ('', sub { AI::StorageSellBuy_aiClear(); AI::queue('sellAuto'); Plugins::callHook('AI_sell_auto_queued') });
 }
 

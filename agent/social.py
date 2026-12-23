@@ -61,6 +61,7 @@ from pathlib import Path
 
 from agent.callouts import Callouts, PATTERNS, heard_town, is_callout
 from agent.conversation import TEXT_MAX
+from agent.life import is_life_line
 
 GREETING = 'Hi {name}!'
 GREET_COOLDOWN_S = 30 * 60
@@ -105,11 +106,17 @@ LEVEL_UP = 'Base level {n} now.'
 REVIVED = 'Back on my feet.'
 RESTOCKED = 'Back from town, restocked.'
 CHECKIN = 'How is the hunt going?'
+SITTING_COOLDOWN_S = 60     # sitting together, the talk flows easier
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}  # run_r1.SUPPLY_AI
 
 
 # Replies without an audience: no model, by the line they answer; picked per bot, peer and line.
 QUIET = [
+    (re.compile(r'(Saving up for|Next thing I buy:) '), ['Expensive?', 'Nice choice.', 'Good one, {peer}.', 'I want one too.']),
+    (re.compile(r'(Want to reach base|Base \d+, that)'), ['You will get there.', 'Not far now.', 'Race you.']),
+    (re.compile(r'(Finally got |Base \d+ at last)'), ['Grats!', 'Nice one, {peer}!', 'About time, heh.']),
+    (re.compile(r'(nearly killed me|Still shaking)'), ['I saw, ouch.', 'Same, I hate those.', 'Glad you made it.']),
+    (re.compile(r'(enough of those|when I close my eyes)'), ['Haha, same.', 'New map soon?', 'Lol.']),
     (re.compile(r'^Base level \d+ now\.$'), ['Congrats, {peer}!', 'Nice, well done!', 'Grats! Keep it up.']),
     (re.compile(r'^Back on my feet\.$'), ["Glad you're okay.", 'Careful out there, {peer}.']),
     (re.compile(r'^Back from town, restocked\.$'), ['Welcome back!', 'Good, see you out there.']),
@@ -156,7 +163,7 @@ DECLINE_RE = re.compile(r"^Sorry, I can't spare (.+) now\.$")
 def trade_line(text):
     """A fixed line of the party protocol, trade or battle callout (never conversation, never a draft)."""
     text = text.strip()
-    return bool(is_callout(text) or text in (ACCEPT, REFUSE, STAY) or any(r.match(text) for r in (REQUEST_RE, OFFER_RE, SALE_RE, DECLINE_RE,
+    return bool(is_callout(text) or is_life_line(text) or text in (ACCEPT, REFUSE, STAY) or any(r.match(text) for r in (REQUEST_RE, OFFER_RE, SALE_RE, DECLINE_RE,
                                                                                PROPOSE_RE, AGREE_RE)))
 
 
@@ -169,7 +176,7 @@ class SocialController:
 
     def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None, observed=None,
                  ledger=None, server_count=None, fixture=None, field_ids=None,
-                 follows=None, own_field=None):
+                 follows=None, own_field=None, life=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
         self.observed = observed  # () -> the user is watching this bot now (agent/observed.py)
         self.gpu_busy = False  # the GPU is over the shared limit: no model drafts meanwhile (supervisor sets it)
@@ -178,6 +185,7 @@ class SocialController:
         self.ledger, self.server_count = ledger, server_count  # deals: own journal and own saved-count reader
         self.field_ids = field_ids  # sample -> own validated field options (ids), for shared plans
         self.follows, self.own_field = follows, own_field or (lambda: None)  # names; () -> current hunt field
+        self.life = life  # needs, goals and pauses (agent/life.py)
         self.company, self.told = {}, set()  # as guide: member -> online since; members told the current field
         self.town, self.trip_t, self.trip_shared = None, None, False  # trip to join; last own supply sample
         self.peers = {p for p in peers if p != me}
@@ -657,6 +665,33 @@ class SocialController:
                     return self._party_say('ask', peer, REQUEST.format(n=amount, name=name), now, self.ask)
         return None
 
+    def _life_step(self, now):
+        """A pause, its announcement or an emote; while sitting together, something to talk about."""
+        life = self.life
+        if not life:
+            return None
+        people = set((self.party or {}).get('online') or ()) - self.peers - self.ignore - {self.me}
+        busy = bool(self.give or self.offer or self.request or self.verify or self.heard_plan or self.town or self.plan_apply)
+        r = life.next(now, self.own_field(), human=bool(people), busy=busy)
+        if not r:
+            if not self.topic and self._battle_party() & set(self.present):
+                text = life.talk(now, self.callouts.monsters)
+                self.topic = text and {'text': text, 't': now}
+            return None
+        if 'say' in r:
+            if not self._battle_party():
+                life.result(r, True, '', now)  # nobody to tell
+                return None
+            request = self._party_say('life', self.me, r['say'], now, r)
+        else:
+            request = {'id': f"{r['kind']}-{int(now * 1000) % 10**9}", 'action': r['action']}
+            request.update({'stops': r['stops'], 'sell': r['sell']} if r['action'] == 'outing' else
+                           {'emote': r['id_emote']} if r['action'] == 'emote' else {})
+            self.inflight = {'id': request['id'], 'sent': now, 'peer': self.me, 'kind': 'life', 'text': '', 'about': r}
+            if r['action'] == 'outing':
+                self.callouts.trip_t = now  # already said where it goes
+        return request
+
     def _party_say(self, kind, peer, text, now, about=None):
         request = {'id': f'{kind}-{peer.lower()}-{int(now * 1000) % 10**9}', 'action': 'say', 'channel': 'party',
                    'text': text}
@@ -678,6 +713,8 @@ class SocialController:
         now = self.clock()
         for e in events:
             self.callouts.note(e)
+            if self.life:
+                self.life.note(e)
             kind = e.get('type')
             if kind == 'act_done' and e.get('action') == 'say' and e.get('channel') == 'party' \
                     and not trade_line(e.get('text') or ''):
@@ -722,7 +759,9 @@ class SocialController:
                         c['due'] = e['t']
             elif self.inflight and kind in ('act_done', 'act_failed') and e.get('id') == self.inflight['id']:
                 f, self.inflight = self.inflight, None
-                if f['kind'] == 'town':
+                if f['kind'] == 'life':
+                    self.life.result(f['about'], kind == 'act_done', str(e.get('error', '')), now)
+                elif f['kind'] == 'town':
                     if kind == 'act_done':
                         self.callouts.join(f['peer'], now)
                         self.trip_shared = True
@@ -807,12 +846,17 @@ class SocialController:
             self.inflight = None  # r1_act never answered (not in game): give up this attempt
         if self.inflight:
             return None
+        if self.life and self.life.away():
+            return self._life_step(now)
         party = self._party_step(now) or self._trade_step(now)
         if party:
             return party
         call = self.callouts.next(now)
         if call:
             return self._party_say('callout', self.me, call[2], now, call[:2])
+        pause = self._life_step(now)
+        if pause:
+            return pause
         self.state['sent'] = [t for t in self.state['sent'] if now - t < 3600]
         capped = len(self.state['sent']) >= MAX_PER_HOUR
         # 1. A drafted line still waiting for the peer to come close.
@@ -882,7 +926,7 @@ class SocialController:
             elif was.get('dead') and not e.get('dead'):
                 self.topic = {'text': REVIVED, 't': e['t']}
             elif was.get('supply_map') and not supply and e.get('map') != was['supply_map']:
-                if not self.trip_shared:  # those who came along know
+                if not self.trip_shared and not (self.life and self.life.out):  # those who came along know
                     self.topic = {'text': RESTOCKED, 't': e['t']}
                 self.trip_shared = False
         if not supply and was.get('supply_map') and e.get('map') != was['supply_map']:
@@ -896,12 +940,15 @@ class SocialController:
         if self.topic and now - self.topic['t'] > TOPIC_TTL_S:
             self.topic = None
         opened = self.state.get('opened')
-        if opened is not None and now - opened < OPEN_COOLDOWN_S:
+        sitting = self.life and self.life.sitting()
+        if opened is not None and now - opened < (SITTING_COOLDOWN_S if sitting else OPEN_COOLDOWN_S):
             return None
         online = set((self.party or {}).get('online') or ())
         if self.floor_open(now):
             return None  # one party conversation at a time (R5)
-        for peer in [self.turn_partner(self.me)]:
+        partner = self.turn_partner(self.me)
+        beside = sorted(self._battle_party() & set(self.present), key=self.present.get) if sitting and self.topic else []
+        for peer in beside or [partner]:  # sitting together it talks to the one beside it, by name
             if peer is None or peer in self.ignore or not self.in_party(peer) or peer not in online:
                 continue
             c = self.conv.get(peer)
@@ -911,6 +958,8 @@ class SocialController:
                 if now < self.topic.get('at', 0):
                     return None  # r1_act's gap after a refused opener
                 text, self.topic = self.topic['text'], None
+                if peer != partner:
+                    text = f'{peer}, {text}'
                 return self._say('open', peer, text, now, 'party')
             last = max([self.started, opened or 0] + [x['last'] for x in self.conv.values()])
             if self.party.get('leader') == self.me and now - last >= CHECKIN_S:
@@ -946,6 +995,8 @@ class SocialController:
         m = DECLINE_RE.match(text)
         if m and self.ask and self.ask['peer'] == peer and m.group(1) == STOCK[self.ask['item']][0]:
             self.ask = None
+        if self.life:
+            self.life.heard(peer, text, e['t'])
         if heard_town(text):  # not everyone turns around in the same second
             self.town = {'peer': peer, 't': e['t'], 'at': e['t'] + 1 + zlib.crc32(self.me.encode()) % 5}
         if any(m.group(1) == self.me for p in PATTERNS['join'] if (m := p.match(text))):

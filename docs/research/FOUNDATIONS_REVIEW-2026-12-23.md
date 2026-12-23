@@ -1,7 +1,7 @@
 # Revisión de los cimientos — 2026-12-23
 
 Pregunta del usuario: ¿son las bases actuales las más aptas para un servidor cuyos jugadores artificiales se sientan lo más
-parecido posible a personas? Investigación web y medición propia. **Propuesta pendiente de aprobación; no se ha implementado nada.**
+parecido posible a personas? Investigación web y medición propia. **Orden aprobado el 2026-12-23; paso 1 hecho (§11).**
 
 ## 1. Conclusión
 
@@ -161,3 +161,29 @@ quiere: cuánto para, cuánto pasa en la ciudad y cuánto escribe.
 16. PinoyGaming sobre Ragnarok — <https://www.pinoygaming.net/why-ragnarok-online-refuses-to-die-and-why-players-still-keep-coming-back/>
 17. Identifying MMORPG Bots — <https://link.springer.com/content/pdf/10.1155/2009/797159.pdf>
 18. Population Engine en ragnarokoffline — <https://github.com/Flux159/ragnarokoffline.app/tree/main/third-party/population-engine>
+
+## 11. Paso 1: vida cotidiana (2026-12-23)
+
+**Qué hace.** Sin modelo. El carácter sale del nombre y no cambia.
+
+| Pieza | Regla |
+|---|---|
+| Cansancio | Se llena tras 30–70 min de juego. Entonces se sienta en Prontera 4–9 min, solo o invitando |
+| Compañía | Se llena en 35–90 min. Siempre invita |
+| Invitación | Los demás se unen si ya están algo cansados (35 %) o solos (50 %); si no, a veces contestan. Caduca a los 45 s |
+| Ausencia | «afk 3 min», cada 50–120 min, sentado donde está. Desde el aviso ni habla ni contesta |
+| Meta | Un nivel, o la mejora de tienda más barata que aún no puede pagar. Si está al 85 % aguanta algo más antes de parar |
+| Charla | Sentados cuentan su meta, un susto o lo que han matado, y contesta alguien que esté al lado |
+| Emoticonos | Al subir de nivel, recibir un golpe fuerte, sentarse o cumplir la meta |
+
+Frenos: ninguna pausa propia con una persona en el grupo, con poca vida, en un trato, de compras o en los 12 min siguientes a
+otra. Si lo atacan, se levanta y sigue.
+
+**Probado en vivo** con cuatro bots y las necesidades aceleradas 20 veces (tres tandas, 0 muertes): invitan, se unen, se sientan
+juntos, charlan y vuelven al campo. Ejemplo: «Bram, Base 23, that is the plan.» — «Not far now.».
+
+**Sin probar en vivo:** el silencio desde el aviso de «afk» (corregido tras la última tanda, solo prueba automática); una sesión larga a ritmo normal, que es la que dirá si el reparto del tiempo parece humano; un ataque real estando
+sentado; una meta cumplida; el freno con una persona conectada en el grupo.
+
+**Límites conocidos.** Tras avisar pueden tardar hasta medio minuto en irse, porque terminan la pelea. No pasean ni miran puestos.
+Las frases son una lista corta: se notarán repetidas hasta el paso 3.

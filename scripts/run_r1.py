@@ -68,7 +68,7 @@ CHARACTERS = {
 }
 WHO = 'tarin'
 NAME, USERID, PORT, CLIENT = 'Tarin', 'p1solo', 8772, 'r1-tarin'
-PLUGINS = 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_follow,r1_live,raiseStat,raiseSkill'
+PLUGINS = 'r1_observer,r1_social,r1_act,r1_reload,r1_flee,r1_equip,r1_follow,r1_life,r1_live,raiseStat,raiseSkill'
 JOBS = {0: 'Novice', 1: 'Swordman', 3: 'Archer', 4: 'Acolyte'}  # OpenKore jobID -> classes the generator knows skill prefixes for
 RELOAD_CONFIRM_S = 60
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}
@@ -132,7 +132,8 @@ def paths(runtime):
     return {'base': base, 'profile': base/'openkore'/WHO, 'observer': base/'observer',
             'events': base/'observer/events.jsonl', 'summary': base/'summary.json',
             'field': base/'field.json', 'decisions': base/'field-decisions.jsonl', 'danger': base/'danger.json',
-            'effective': base/'policy-effective.json', 'gear': base/'gear-decisions.jsonl', 'lessons': base/'lessons.json'}
+            'effective': base/'policy-effective.json', 'gear': base/'gear-decisions.jsonl', 'lessons': base/'lessons.json',
+            'life': base/'life.json'}
 
 
 def load(path, default):
@@ -672,6 +673,29 @@ def own_field_ids(runtime, sample, team=0, policy_path=None):
     return [o['field_id'] for o in options]
 
 
+def gear_wish(runtime, sample):
+    """The cheapest NPC-shop upgrade this character cannot pay yet {'id', 'name', 'price'}, or None (a goal, agent/life.py)."""
+    from agent import gear_plan
+    facts = facts_of(sample)
+    policy = effective_policy(runtime)
+    up = next((r['do']['upgrade_gear'] for r in policy['rules'] if 'upgrade_gear' in r['do']), None)
+    if not facts or not up:
+        return None
+    tables = build_r1_profile.load_tables()
+    rich = gear_plan.plan({**facts, 'zeny': 10**9}, tables['equipment'], tables['builds'][up['build']].get('gear', {}),
+                          up['shops'], 0, gear_plan.field_mix(policy, tables), tables.get('size_fix'))
+    far = [b for b in rich['buys'] if b['price'] + int(up['reserve_zeny']) > facts['zeny']]
+    best = min(far, key=lambda b: (b['price'], b['id']), default=None)
+    return best and {k: best[k] for k in ('id', 'name', 'price')}
+
+
+def life_of(runtime):
+    from agent.life import Life
+    test = test_fixture(runtime, NAME) or {}
+    return Life(NAME, paths(runtime)['life'], [c['name'] for c in CHARACTERS.values()],
+                wish=lambda sample: gear_wish(runtime, sample), speed=test.get('life_speed', 1), stay=test.get('life_stay'))
+
+
 def plan_decision(runtime, plan, facts):
     """Record an agreed field (R4) as this bot's own field decision, like FieldChoice.poll does."""
     p = paths(runtime)
@@ -715,7 +739,8 @@ def social_controller(runtime, chat=True):
                             server_count=lambda item: server_count(runtime, NAME, item),
                             fixture=test_fixture(runtime, NAME),
                             field_ids=lambda sample, team=0: own_field_ids(runtime, sample, team),
-                            follows=follows(runtime), own_field=lambda: current_field(runtime))
+                            follows=follows(runtime), own_field=lambda: current_field(runtime),
+                            life=life_of(runtime))
 
 
 class EventTail:
@@ -802,10 +827,18 @@ def summarize(events, lock_map, started=None):
     if started is None:
         started = events[0]['t'] if events else 0
     span = (samples[-1]['t'] - samples[0]['t']) if len(samples) > 1 else 0
-    share = {'hunt': 0.0, 'rest': 0.0, 'travel': 0.0, 'supply': 0.0, 'dead': 0.0}
+    share = {'hunt': 0.0, 'rest': 0.0, 'travel': 0.0, 'supply': 0.0, 'dead': 0.0, 'leisure': 0.0}
+    pauses, since = [], None  # agent/life.py pauses, seated
+    for e in events:
+        if e['type'] == 'life' and e.get('phase') == 'arrived':
+            since = since or e['t']
+        elif e['type'] == 'life' and e.get('phase') == 'end' and since:
+            pauses, since = pauses + [(since, e['t'])], None
+    if since and samples:
+        pauses.append((since, samples[-1]['t']))
     for a, b in zip(samples, samples[1:]):
         dt = min(b['t'] - a['t'], 15)
-        state = ('dead' if a['dead'] else 'supply' if SUPPLY_AI & set(a['ai']) else
+        state = ('dead' if a['dead'] else 'leisure' if any(x <= a['t'] <= y for x, y in pauses) else 'supply' if SUPPLY_AI & set(a['ai']) else
                  ('rest' if a['sitting'] else 'hunt') if a['map'] in locks else 'travel')
         share[state] += dt
     deaths = []
