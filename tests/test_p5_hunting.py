@@ -81,6 +81,37 @@ class DangerTests(unittest.TestCase):
         self.assertEqual(hunting.assess({**calm, 'aggressive': True}, self.me)['why'], 'aggressive_and_risky')
         self.assertEqual(hunting.assess(mob('Egg', 3, 60, [0, 0], can_attack=False), self.me)['loss'], 0)
 
+    def test_one_skill_cast_that_can_take_most_of_the_hp_is_refused(self):
+        # Live 2026-12-22: Tarin (350 HP) took 280 from one Peco Peco Sonic Blow and died.
+        me = {'level': 21, 'hp_max': 350, 'atk': 213, 'def': 11, 'soft_def': 7}
+        peco = TABLES['monsters']['1019']
+        self.assertEqual(peco['worst_skill'], {'name': 'AS_SONICBLOW', 'lv': 5, 'atk': 5.5})
+        a = hunting.assess(peco, me)
+        self.assertGreaterEqual(a['burst'] * 350, 280)
+        self.assertEqual(a['why'], 'deadly_skill')
+        self.assertTrue(hunting.assess(peco, {**me, 'hp_max': 700})['viable'])   # the same monster with more HP
+        self.assertTrue(hunting.assess({**peco, 'worst_skill': None}, me)['viable'])
+
+    def test_burst_by_kind_of_skill(self):
+        me = {'level': 20, 'hp_max': 100, 'atk': 50, 'def': 50, 'soft_def': 0}
+        hit = lambda **skill: hunting.burst({**mob('X', 3, 60, [8, 10]), 'worst_skill': {'name': 'S', 'lv': 1, **skill}}, me)
+        self.assertEqual((hit(atk=4), hit(atk=4, pierce=True), hit(damage=30)), (.2, .4, .3))
+        self.assertEqual(hunting.burst(mob('X', 3, 60, [8, 10]), me), 0)
+
+    def test_worst_skill_from_the_server_tables(self):
+        from scripts.build_p5_hunting import mob_skills, worst_skill
+        skills = mob_skills('\n'.join([
+            '9,X@NPC_FIREATTACK,attack,186,2,500,0,5000,yes,target,always,0,,',
+            '9,X@NPC_WINDATTACK,idle,187,9,500,0,5000,yes,target,always,0,,',       # nobody is being fought
+            '9,X@NPC_GROUNDATTACK,attack,185,9,10,0,5000,yes,target,always,0,,',    # too rare
+            '9,X@NPC_SELFDESTRUCTION,attack,173,1,500,0,5000,yes,self,myhpltmaxrate,30,,',
+            '-2,G@AS_SONICBLOW,attack,136,5,500,0,5000,yes,target,always,0,,']))
+        self.assertEqual(list(skills), [9])
+        self.assertEqual(worst_skill({'Attack2': 50, 'Hp': 1000}, skills[9])['damage'], 300)
+        self.assertEqual(worst_skill({'Attack2': 50, 'Hp': 100}, skills[9]), {'name': 'NPC_FIREATTACK', 'lv': 2, 'atk': 2.0})
+        self.assertIsNone(worst_skill({'Attack2': 50}, [('NPC_POISON', 3, 'always', '0')]))  # a plain hit
+        self.assertEqual(TABLES['monsters']['1033']['worst_skill']['damage'], 252)           # Fire Bolt 3, INT 35
+
     def test_learned_too_strong(self):
         self.assertFalse(hunting.learned_too_strong({'kills': 1, 'retreats': 1}))
         self.assertTrue(hunting.learned_too_strong({'kills': 3, 'retreats': 1, 'deaths': 1}))

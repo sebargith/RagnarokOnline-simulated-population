@@ -243,4 +243,14 @@ automática de flechas y el generador de personajes con semilla.
 - **Límites:** la correa no está probada con Nilo (pasó la tercera tanda reponiendo alas); la evaluación no conoce las
   habilidades de los monstruos; los kills suman participaciones, no monstruos distintos.
 
-**Falta del Resultado 5:** habilidades de monstruos en la evaluación, elección de campo como grupo, memoria episódica, respuestas con personalidad sin modelo y ocupación de mapas.
+**Habilidades peligrosas de los monstruos (2026-12-22).**
+- `worst_skill` en config/p5-monsters.json: el lanzamiento que más HP puede quitar, calculado de mob_skill_db.txt y de las
+  fórmulas pre-Renewal del rAthena fijado (scripts/build_p5_hunting.py). Un monstruo cuyo peor golpe pase del 60 % del HP
+  máximo se rechaza (`deadly_skill`, agent/hunting.py), solo o en grupo; si ataca primero, el bot se defiende.
+- Peco Peco (Sonic Blow 5, 550 %): hasta 308 de los 350 HP de Tarin; el golpe real que lo mató fue de 280.
+- Con los cinco bots actuales solo cambia el Peco Peco para Tarin y Nilo en grupo: moc_fild02 deja de ser una opción suya.
+- **En vivo (moc_fild02, ~100 s):** 12, 13 y 9 Peco Peco a la vista de Nilo, Bram y Lia, ninguno atacado; 0 muertes.
+- **Límites:** no cuenta estados (aturdir, dormir), varios monstruos a la vez ni la frecuencia del golpe. La correa sigue sin
+  probarse con Nilo: Tarin se fue a la ciudad en las dos tandas.
+
+**Falta del Resultado 5:** elección de campo como grupo, memoria episódica, respuestas con personalidad sin modelo y ocupación de mapas.
