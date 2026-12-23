@@ -68,7 +68,9 @@ Combate en equipo HECHO (2026-12-22): roles, Provoke, correa de seguimiento, fue
 curas y Provoke vistos en caza normal en moc_fild02. FALTA: correa sin probar con Nilo. Editar party_id exige reiniciar el char-server.
 Aprender de los golpes HECHO (2026-12-22): sin tabla previa; `agent/lessons.py` y avisos en el chat (decisión del usuario: que se
 equivoquen y aprendan). Campo y viajes a la ciudad compartidos HECHO: el guía es Tarin (EXTERNAL_REVIEW §8, con sus límites).
-Siguiente: hablar de lo vivido juntos (memoria episódica).
+Revisión de cimientos (2026-12-23, docs/research/FOUNDATIONS_REVIEW-2026-12-23.md): se mantiene la base; falta una capa de vida
+(necesidades, metas, ratos en la ciudad), propuesta como siguiente paso antes de los recuerdos. PENDIENTE de aprobación del usuario.
+El usuario habla en español desde el 2026-12-23; prioridad: que los bots se sientan y vivan como jugadores reales.
 Conocido: parar una tanda a mitad de un trato lo deja `pending` y bloquea los siguientes de ese bot (dos veces con Lia, resuelto a mano).
 Arranque de rAthena: si m1.py stop da TimeoutError, los procesos heredaron Ctrl+C ignorado del shell (arrancar tras
 SetConsoleCtrlHandler(None, False)).
