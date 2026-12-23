@@ -93,12 +93,18 @@ def portals_with_warps(warps):
     return {frm for frm, _ in warps}
 
 
+TEAM_SHARE, TEAM_MAX = .5, 3  # a member's part in this bot's fights; members counted
+
+
 def me_of(character, equipment):
     """The same strength estimate as hunting.profile, from the policy's recorded facts."""
     snap = {'progress': {'stats': {k: {'value': v} for k, v in character['stats'].items()}},
             'inventory': [{'equipped': True, 'name_id': i} for i in character['equipped']],
             'level': character['level'], 'hp_max': character['hp_max']}
-    return hunting.profile(snap, equipment)
+    me = hunting.profile(snap, equipment)
+    # R5: each party member hunting on the same field (observed) adds half a fighter, so fights are shorter.
+    me['atk'] = int(me['atk'] * (1 + TEAM_SHARE * min(character.get('team', 0), TEAM_MAX)))
+    return me
 
 
 def classify(monsters, summoners, me, exp_min=0):
@@ -242,6 +248,16 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
                 keys['target_whenStatusInactive'] = do['status']
             blocks.append(('partySkill', handle, keys))
             mapping.setdefault(rid, []).append(f'partySkill {handle}')
+        elif 'guard_skill' in do:
+            # R5 tank: take a monster that is fighting another member (OpenKore monsterSkill, condition of r1_follow).
+            handle = do['guard_skill']
+            if handle not in skill_handles(policy):
+                mapping.setdefault(rid, []).append(f'{handle} not learned')
+                continue
+            blocks.append(('monsterSkill', handle, {'sp': f'> {req.get("sp_above_pct", 0)}%', 'notWhileSitting': '1',
+                                                    'target_dist': '0..8', 'target_timeout': str(do.get('every_s', 15)),
+                                                    'target_r1_on_member': '1'}))
+            mapping.setdefault(rid, []).append(f'monsterSkill {handle}')
         elif 'follow_member' in do:
             emit(rule, r1_follow=','.join(do['follow_member']))  # bridge/r1/r1_follow.pl
         elif 'sit_until_sp' in do:
@@ -259,7 +275,9 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
                  itemsMaxWeight_sellOrStore=str(rule['value']))
             items['all'] = '0 0 1'
             for item in do.get('keep', []):
-                items[str(item)] = '0 0 0'
+                # keep_max: more food than this is loot (else it alone can hold the bag over the sell weight)
+                most = do.get('keep_max', {}).get(str(item))
+                items[str(item)] = f'{most} 0 1' if most else '0 0 0'
         elif 'buy' in do:
             buy = do['buy']
             blocks.append(('buyAuto', str(buy['item']), {'npc': tables['shops'][buy['at']],
@@ -407,16 +425,18 @@ def field_options(policy, tables, danger=None, current=None, history=None):
 
 
 def skill_handles(policy):
-    """Skills of the policy's use_skill/self_skill/party_skill rules the character has learned (observed facts), in rule order."""
+    """Skills of the policy's use_skill/self_skill/party_skill/guard_skill rules the character has learned (observed facts), in rule order."""
     learned = policy['character'].get('skills') or {}
-    used = [r['do'].get('use_skill') or r['do'].get('self_skill') or r['do'].get('party_skill') for r in policy['rules']]
+    used = [r['do'].get('use_skill') or r['do'].get('self_skill') or r['do'].get('party_skill')
+            or r['do'].get('guard_skill') for r in policy['rules']]
     return [h for h in used if h and learned.get(h, 0) > 0]
 
 
 def render(result, template):
     """Profile files as text. template: the agent config.txt text the live profiles start from."""
     text = template
-    for name in ('useSelf_item', 'buyAuto', 'equipAuto', 'attackSkillSlot', 'useSelf_skill', 'partySkill'):  # drop the empty template blocks
+    for name in ('useSelf_item', 'buyAuto', 'equipAuto', 'attackSkillSlot', 'useSelf_skill', 'partySkill',
+                 'monsterSkill'):  # drop the empty template blocks
         text = re.sub(rf'(?m)^{name} {{\n(?:.*\n)*?}}\n', '', text, count=1)
     for key, value in result['config'].items():
         line = f'{key} {value}'

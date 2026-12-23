@@ -46,7 +46,8 @@ SPECS = {
                  {'id': 'skill_double', 'on': 'attack', 'requires': {'sp_above_pct': 25},
                   'do': {'use_skill': 'AC_DOUBLE', 'dist': 9, 'max_attempts': 3}},
                  {'id': 'buy_arrows', 'on': 'item_below', 'requires': {'zeny_at_least': 500},
-                  'do': {'buy': {'item': 1750, 'name': 'Arrow', 'at': 'Tool Dealer#prt1', 'min': 300, 'max': 2000}}}]},
+                  'do': {'buy': {'item': 1750, 'name': 'Arrow', 'at': 'Tool Dealer#prt1', 'min': 300, 'max': 2000}}},
+                 {'id': 'follow_party', 'on': 'member_on_field', 'do': {'follow_member': ['Tarin', 'Nilo']}}]},
 }
 START = ('prontera', 156, 191)
 
@@ -101,7 +102,7 @@ def policy(key, facts):
     rules = []
     for rule in base['rules']:
         rule = copy.deepcopy(rule)
-        if rule['id'] == 'skill_bash':
+        if rule['id'] in ('skill_bash', 'tank_guard'):
             continue
         if 'raise_build' in rule['do']:
             rule['do']['raise_build'] = spec['build']

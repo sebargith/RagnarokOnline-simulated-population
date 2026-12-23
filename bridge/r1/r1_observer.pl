@@ -8,7 +8,7 @@ package R1Observer;
 use strict;
 use warnings;
 use Time::HiRes qw(time);
-use Globals qw($char $field $net @ai_seq $accountID $playersList);
+use Globals qw($char $field $net @ai_seq $accountID $playersList $monstersList);
 use Plugins;
 use Network;
 use AI ();
@@ -52,13 +52,29 @@ $hooks = Plugins::addHooks(
         return unless defined $h->{sourceID} && $accountID && $h->{sourceID} eq $accountID;
         my $player = defined $h->{targetID} && $h->{targetID} ne $accountID && $playersList
             ? $playersList->getByID($h->{targetID}) : undef;
+        my $mob = defined $h->{targetID} && $monstersList ? $monstersList->getByID($h->{targetID}) : undef;
         event(skill => {skill_id => 0 + ($h->{skillID} // 0), damage => 0 + ($h->{damage} // 0),
             self => (defined $h->{targetID} && $h->{targetID} eq $accountID) ? 1 : 0,
-            ($player ? (player => $player->{name} // '?') : ()), sp => 0 + ($char->{sp} // 0)}) }],
+            ($player ? (player => member_name($h->{targetID}) // $player->{name} // '?') : ()),
+            ($mob ? (mob => 0 + ($mob->{nameID} // 0)) : ()), sp => 0 + ($char->{sp} // 0)}) }],
     ['packet_skillfail', sub { my $h = $_[1];
         event(skill_fail => {skill_id => 0 + ($h->{skillID} // 0), cause => 0 + ($h->{cause} // 0),
             sp => $char ? 0 + ($char->{sp} // 0) : 0}) }],
 );
+
+# Other party members online on this map (the server's view of the party).
+sub party_here {
+    my $users = $char && $char->{party} && $char->{party}{joined} ? $char->{party}{users} || {} : {};
+    my $map = map_name();
+    return 0 + grep { $_ ne $accountID && $users->{$_}{online} && ($users->{$_}{map} // '') =~ /^\Q$map\E(?:\.gat)?$/ } keys %$users;
+}
+
+# A party member's name by account ID: known before the server sends the name of a player just come into view.
+sub member_name {
+    my ($id) = @_;
+    my $users = $char && $char->{party} && $char->{party}{joined} ? $char->{party}{users} : undef;
+    return $users && $users->{$id} ? $users->{$id}{name} : undef;
+}
 
 sub in_game { $net && $net->getState == Network::IN_GAME && $char && $field }
 sub map_name { in_game() ? $field->baseName : '' }
@@ -89,7 +105,7 @@ sub sample {
     $inventory{$_->{nameID}} += $_->{amount} for @{$char->inventory->getItems};
     return {connected => 1, map => map_name(), x => 0 + $char->{pos_to}{x}, y => 0 + $char->{pos_to}{y},
      hp => 0 + ($char->{hp} // 0), hp_max => 0 + ($char->{hp_max} // 0),
-     sp => 0 + ($char->{sp} // 0), sp_max => 0 + ($char->{sp_max} // 0), party_hp => party_hp(), skills => skills(), dead => $char->{dead} ? 1 : 0,
+     sp => 0 + ($char->{sp} // 0), sp_max => 0 + ($char->{sp_max} // 0), party_hp => party_hp(), party_here => party_here(), skills => skills(), dead => $char->{dead} ? 1 : 0,
      sitting => $char->{sitting} ? 1 : 0, zeny => zeny(), weight => 0 + ($char->{weight} // 0),
      weight_max => 0 + ($char->{weight_max} // 0), points_free => 0 + ($char->{points_free} // 0),
      points_skill => 0 + ($char->{points_skill} // 0), job_id => 0 + ($char->{jobID} // 0),

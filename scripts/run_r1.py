@@ -83,6 +83,7 @@ GEAR_REFIT_S = 120  # at most one gear-only refit per this many seconds
 # A level-up within this long of arriving on a field that is still a validated (not dangerous) option keeps it,
 # without asking the planner: a novice levels every few minutes and moving each time cost 20 % of the time (R5).
 MIN_STAY_S = 1200
+TEAM_HOLD_S, TEAM_REFIT_S = 60, 20  # R5: party strength on the field (team_of); least time between two refits for it
 KEEP_SHARE = .9    # without the planner: keep the current field while it scores at least this share of the best
 SPREAD_SHARE = .95 # else pick among options this close to the best, by identity, so bots spread over maps
 
@@ -242,6 +243,8 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
         raise ValueError(f'policy is for {policy["identity"]}, not {NAME}')
     if character:
         policy['character'] = character
+    else:
+        policy['character'].pop('team', None)  # a session starts alone until the party is seen on the field
     result = build_r1_profile.translate(policy, build_r1_profile.load_tables(), load(p['danger'], {}), goto,
                                         active_meet(runtime))
     p['base'].mkdir(parents=True, exist_ok=True)
@@ -441,6 +444,11 @@ def facts_of(sample):
             'stats': sample['stats'], 'hp_max': sample['hp_max'], 'equipped': sample['equipped'],
             'zeny': sample.get('zeny', 0), 'inventory': sample.get('inventory', {}),
             **({'skills': sample['skills']} if 'skills' in sample else {})}
+
+
+def team_of(samples, now):
+    """Party members hunting on this map: rises at once, falls only after TEAM_HOLD_S without them."""
+    return max((s.get('party_here', 0) for s in samples if now - s['t'] <= TEAM_HOLD_S), default=0)
 
 
 def resources(pid=None, gpu=True):
@@ -912,6 +920,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     # R2: the combat skills the loaded profile uses; a newly learned one (or the first sample
     # that reports learned skills) regenerates the profile on the same field.
     skills_loaded = build_r1_profile.skill_handles(effective_policy(runtime, policy_path))
+    team_loaded, team_refit_t, team_gone = 0, 0, False  # R5: party members the loaded profile counts on
     tail, gpu_last, gpu_t = EventTail(p['events'], started, EVENTS_WINDOW_S), None, -GPU_EVERY_S
     gpu_busy_s, gpu_busy_since = 0.0, None  # time over GPU_MAX: the chat model is off meanwhile
     social, social_seen, social_log = social_controller(runtime), 0, []
@@ -973,7 +982,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                                                                                level, d['t']), indent=1))
             died_since_choice = died_since_choice or bool(died)
             deaths_seen = tail.total
-            why = 'death' if died_since_choice else None
+            why = 'death' if died_since_choice else 'party_left' if team_gone else None
             if samples:
                 s = samples[-1]
                 if approach and s['map'] == JOB_CHANGER[0] and \
@@ -993,12 +1002,14 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 base = s['level']['base']
                 if base > refit_level:
                     why = why or 'level_up'
-                facts = facts_of(s)
+                facts, team = facts_of(s), team_of(samples, time.time())
+                if facts and team:
+                    facts['team'] = team
                 if why and facts and not pending and not choice.pending and not approach:
                     refit_level = max(refit_level, base)
                     policy = effective_policy(runtime, policy_path)
                     policy['character'] = facts
-                    died_since_choice, choice_facts = False, facts
+                    died_since_choice, team_gone, choice_facts = False, False, facts
                     cut = time.time()
                     try:
                         recent = ([e for e in events if e['t'] >= since_decision] if since_decision >= tail.start
@@ -1040,6 +1051,17 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                             result = None
                         if result:
                             request_reload(f'skills-{base}-{len(learned)}', 'skills', result, skills=learned)
+                if (facts and team != team_loaded and time.time() - team_refit_t > TEAM_REFIT_S and not pending
+                        and not choice.pending and not approach):
+                    # R5: members joined or left this field: the monsters worth fighting change with them.
+                    before, team_loaded, team_refit_t = team_loaded, team, time.time()
+                    try:
+                        result = prepare(runtime, policy_path, facts)
+                    except ValueError as e:
+                        refit_log.append({'t': time.time(), 'trigger': 'team', 'team': team, 'error': str(e)})
+                        result, team_gone = None, team < before  # too dangerous without them: choose another field
+                    if result:
+                        request_reload(f'team-{base}-{team}', 'team', result, team=team)
                 if social and facts and not pending and not choice.pending and not approach:
                     plan = social.take_plan()
                     if plan:

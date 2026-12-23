@@ -60,7 +60,7 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 2. habilidades en combate;
 3. Acolyte y Archer y el generador de personajes;
 4. flota de 5 bots;
-5. comunidad cooperativa.
+5. comunidad cooperativa: curas, roles, Provoke y avisos de combate hechos (2026-12-22); falta lo listado en EXTERNAL_REVIEW §8.
 
 Evaluación de la revisión externa y aceptación de cada paso:
 [EXTERNAL_REVIEW-2026-12-14](research/EXTERNAL_REVIEW-2026-12-14.md).

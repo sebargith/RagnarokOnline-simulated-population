@@ -147,6 +147,39 @@ class CombatSkills(unittest.TestCase):
         self.assertEqual(text.count('partySkill A'), 3)
         self.assertNotIn('partySkill {', text)
 
+    def test_tank_provokes_only_once_learned(self):
+        self.assertFalse([b for b in r1.translate(self.policy({'SM_BASH': 2}), TABLES)['blocks']
+                          if b[0] == 'monsterSkill'])
+        result = r1.translate(self.policy({'SM_BASH': 2, 'SM_PROVOKE': 3}), TABLES)
+        slot = next(k for n, h, k in result['blocks'] if (n, h) == ('monsterSkill', 'SM_PROVOKE'))
+        self.assertEqual(slot['target_r1_on_member'], '1')
+        self.assertEqual(result['gaps'], [])
+        text = r1.render(result, TEMPLATE + 'monsterSkill {\n\tlvl\n}\n')['config.txt']
+        self.assertEqual(text.count('monsterSkill'), 1)
+
+    def test_attackers_follow_the_tank_who_follows_nobody(self):
+        follows = {}
+        for who, name in (('Tarin', ''), ('Nilo', '-nilo'), ('Bram', '-bram'), ('Lia', '-lia')):
+            policy = json.loads((ROOT/f'config/r1-policy{name}.json').read_text(encoding='utf-8'))
+            follows[who] = r1.translate(policy, TABLES)['config'].get('r1_follow', '')
+        self.assertEqual(follows, {'Tarin': '', 'Nilo': 'Tarin', 'Bram': 'Tarin,Nilo', 'Lia': 'Tarin,Nilo,Bram'})
+
+    def test_team_on_the_field_makes_stronger_monsters_worth_fighting(self):
+        muka, elder_willow = '1055', '1033'
+        policy = self.policy(None)
+        policy['character'].update(level={'base': 20, 'job': 13}, hp_max=327, equipped=[1107, 2101, 2220, 2305, 2403, 2501],
+                                   stats={'str': 23, 'agi': 5, 'vit': 15, 'int': 5, 'dex': 10, 'luk': 5})
+        attacks = {}
+        for team in (0, 3, 9):
+            policy['character']['team'] = team
+            mon = r1.translate(policy, TABLES)['mon']
+            attacks[team] = [mon[m][0].split()[0] for m in (muka, elder_willow)]
+        self.assertEqual(attacks, {0: ['0', '0'], 3: ['1', '0'], 9: ['1', '0']})
+
+    def test_food_over_the_cap_is_sold(self):
+        items = r1.translate(self.policy(None), TABLES)['items']
+        self.assertEqual((items['512'], items['601']), ('80 0 1', '0 0 0'))
+
     def test_rest_lasts_until_sp_refills(self):
         c = r1.translate(self.policy(None), TABLES)['config']
         self.assertEqual((c['sitAuto_sp_lower'], c['sitAuto_sp_upper']), ('0', '50'))

@@ -224,5 +224,23 @@ automática de flechas y el generador de personajes con semilla.
   (herido a propósito en la BD). 0 muertes.
 - **Límite:** el cliente no conoce el HP de un compañero hasta que cambia una vez; antes de eso no lo cura.
 
-**Falta del Resultado 5:** curas en caza normal con Tarin y Nilo en el grupo (no llegaron a entrar), atacar al mismo objetivo,
-memoria episódica, respuestas con personalidad sin modelo y ocupación de mapas.
+**Resultado 5, segunda parte: combate en equipo con roles y avisos (2026-12-22).**
+- **Roles:** Tarin es el tanque y no sigue a nadie; Nilo sigue a Tarin; Bram a Tarin o Nilo; Lia a cualquiera de los tres.
+  Los objetivos compartidos salen de la asistencia nativa de OpenKore. Correa de 14 casillas (`r1_follow`): más lejos,
+  un seguidor no empieza peleas propias.
+- **Provoke:** regla `guard_skill` → `monsterSkill`, solo sobre monstruos que pelean con un compañero (condición `r1_on_member`).
+- **Fuerza del grupo:** cada compañero visto en el mismo mapa (`party_here`, hasta 3) suma medio luchador al evaluar monstruos.
+  Al cambiar el número se regenera el perfil; si el campo es peligroso sin ellos, el bot elige otro.
+- **Avisos:** `agent/callouts.py`, sin modelo, solo de hechos propios confirmados; 20 s entre avisos y 30 por hora.
+  Nunca cuentan como conversación.
+- **Comida:** más de 80 manzanas o 50 hierbas rojas se venden (`keep_max`): 239 manzanas mantenían a Nilo yendo a la ciudad.
+- **En vivo, tres tandas de ~4 min con los cuatro en un grupo:**
+  1. prt_fild06: 103 kills, 0 muertes; campo demasiado fácil para curar o provocar.
+  2. moc_fild02 (Peco Peco): 4 curas sin preparar a Tarin. Murió por un Sonic Blow de 280 y propuso otro campo; aceptaron los tres.
+     Nilo se separó, y de ahí la correa.
+  3. moc_fild02 con correa: 0 muertes, 8 curas a Tarin, 1 Provoke; Bram y Lia volvieron con él tras su teletransporte.
+- **Puesta en escena:** posición inicial, HP/SP llenos, grupo, Provoke 3 de Tarin y campo fijado con meet.json.
+- **Límites:** la correa no está probada con Nilo (pasó la tercera tanda reponiendo alas); la evaluación no conoce las
+  habilidades de los monstruos; los kills suman participaciones, no monstruos distintos.
+
+**Falta del Resultado 5:** habilidades de monstruos en la evaluación, elección de campo como grupo, memoria episódica, respuestas con personalidad sin modelo y ocupación de mapas.

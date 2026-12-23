@@ -180,6 +180,24 @@ class Watch(unittest.TestCase):
         out = w.watch(run_r1.RELOAD_CONFIRM_S + 60)
         self.assertEqual(out['stop_reason'], 'reload_unconfirmed')
 
+    def test_party_joining_and_leaving_the_field_refits_and_a_field_too_dangerous_alone_is_left(self):
+        w = World(self)
+        here = lambda t: dict(sample(t), party_here=3)
+        w.script = {n: [here] for n in range(3, 9)}
+        out = w.watch(run_r1.TEAM_HOLD_S * 3)
+        team = [r.get('team') for r in out['refit_requests'] if r.get('trigger') == 'team']
+        self.assertEqual((team, w.started), ([3, 0], []))       # the same field, with them and later without
+        w = World(self)
+        w.script = {n: [here] for n in range(3, 9)}
+
+        def refuse(*a, **k):
+            if w.ticks > 9:
+                raise ValueError('hunt field is hostile')
+            return World.prepare(w, *a, **k)
+        with mock.patch.object(run_r1, 'prepare', refuse):
+            w.watch(run_r1.TEAM_HOLD_S * 3)
+        self.assertEqual(w.started[:1], ['party_left'])
+
     def test_gear_refit_is_requested_once_for_the_same_plan(self):
         w = World(self)
         w.gear = 1116  # the plan keeps wanting the same purchase

@@ -76,6 +76,13 @@ $p{b}{map} = 'prontera.gat';
 is(R1Follow::choose($want, \%p, 'f', 'Bram'), 'Nilo', 'the target left the field');
 is(R1Follow::choose($want, {me => $p{me}, x => $p{x}}, 'f', ''), '', 'nobody wanted');
 is(R1Follow::choose(undef, \%p, 'f', ''), '', 'no rule');
+$p{b}{pos} = {x => 60, y => 50};
+is(R1Follow::far({x => 50, y => 50}, \%p, 'Bram'), 0, 'close enough');
+is(R1Follow::far({x => 40, y => 50}, \%p, 'Bram'), 1, 'beyond the leash');
+is(R1Follow::far({x => 40, y => 50}, \%p, 'Nilo'), 0, 'position unknown');
+is(R1Follow::on_member({dmgToParty => 5}), 1, 'hits a member');
+is(R1Follow::on_member({dmgFromParty => 5}), 0, 'only attacked by the party');
+is(R1Follow::on_member({dmgToParty => 5, missedYou => 1}), 0, 'already on me');
 print "ok\n";
 """
 

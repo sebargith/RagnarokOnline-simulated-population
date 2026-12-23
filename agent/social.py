@@ -59,6 +59,7 @@ import time
 import zlib
 from pathlib import Path
 
+from agent.callouts import Callouts, is_callout
 from agent.conversation import TEXT_MAX
 
 GREETING = 'Hi {name}!'
@@ -144,9 +145,9 @@ DECLINE_RE = re.compile(r"^Sorry, I can't spare (.+) now\.$")
 
 
 def trade_line(text):
-    """A fixed trade line of the party protocol (never conversation, never a draft)."""
+    """A fixed line of the party protocol, trade or battle callout (never conversation, never a draft)."""
     text = text.strip()
-    return bool(text in (ACCEPT, REFUSE, STAY) or any(r.match(text) for r in (REQUEST_RE, OFFER_RE, SALE_RE, DECLINE_RE,
+    return bool(is_callout(text) or text in (ACCEPT, REFUSE, STAY) or any(r.match(text) for r in (REQUEST_RE, OFFER_RE, SALE_RE, DECLINE_RE,
                                                                                PROPOSE_RE, AGREE_RE)))
 
 
@@ -170,6 +171,7 @@ class SocialController:
         self.ignore = set(ignore)
         self.path = Path(state_path)
         self.state = self._load()
+        self.callouts = Callouts(me, self._battle_party)  # R5: party lines about own battle events
         self.inflight = None   # the request handed to r1_act and not answered yet
         self.outbox = None     # a drafted line waiting for the peer to come close enough
         self.present = {}      # name -> time it came into view (own seen events)
@@ -381,6 +383,10 @@ class SocialController:
         f = self.floor
         return bool(f and now - f['last'] <= IDLE_S and f['lines'] < MAX_TURNS)
 
+    def _battle_party(self):
+        """The other members of this bot's party who are online now."""
+        return {n for n in ((self.party or {}).get('online') or ()) if self.in_party()} - self.ignore - {self.me}
+
     def _party_peer(self, name):
         """A member of this bot's party, online now: reachable over party chat at any distance."""
         return self.in_party(name) and name in ((self.party or {}).get('online') or ())
@@ -589,6 +595,7 @@ class SocialController:
         """New own events since the last call -> at most one act request (dict) or None."""
         now = self.clock()
         for e in events:
+            self.callouts.note(e)
             kind = e.get('type')
             if kind == 'act_done' and e.get('action') == 'say' and e.get('channel') == 'party' \
                     and not trade_line(e.get('text') or ''):
@@ -632,7 +639,10 @@ class SocialController:
                         c['due'] = e['t']
             elif self.inflight and kind in ('act_done', 'act_failed') and e.get('id') == self.inflight['id']:
                 f, self.inflight = self.inflight, None
-                if f['kind'] in ('deal_give', 'deal_expect'):
+                if f['kind'] == 'callout':
+                    if kind == 'act_done':
+                        self.callouts.sent(*f['about'], now)
+                elif f['kind'] in ('deal_give', 'deal_expect'):
                     self._deal_result(f, e, now)
                 elif f['kind'] in ('ask', 'offer', 'decline', 'sell', 'accept', 'refuse', 'propose', 'agree', 'stay'):
                     if kind == 'act_done':
@@ -709,6 +719,9 @@ class SocialController:
         party = self._party_step(now) or self._trade_step(now)
         if party:
             return party
+        call = self.callouts.next(now)
+        if call:
+            return self._party_say('callout', self.me, call[2], now, call[:2])
         self.state['sent'] = [t for t in self.state['sent'] if now - t < 3600]
         capped = len(self.state['sent']) >= MAX_PER_HOUR
         # 1. A drafted line still waiting for the peer to come close.

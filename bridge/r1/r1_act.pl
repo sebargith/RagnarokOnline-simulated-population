@@ -38,7 +38,7 @@ use AI ();
 use Utils ();
 use R1Log;
 
-use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 5, MAX_PER_HOUR => 30, PARTY_PER_HOUR => 12,
+use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 5, MAX_PER_HOUR => 60, PARTY_PER_HOUR => 12,
     NEAR_MAX => 9, INVITE_TTL_S => 60, DEAL_PER_HOUR => 6, DEAL_TTL_S => 75, TRADE_RANGE => 2, AMOUNT_MAX => 3,
     INCOMING_GRACE_S => 10, SETTLE_S => 3, ZENY_MAX => 1000};
 # Consumables only (never gear): potions, herbs, fruit, wings.

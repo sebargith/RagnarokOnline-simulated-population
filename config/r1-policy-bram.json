@@ -171,6 +171,16 @@
       }
     },
     {
+      "id": "follow_party",
+      "on": "member_on_field",
+      "do": {
+        "follow_member": [
+          "Tarin",
+          "Nilo"
+        ]
+      }
+    },
+    {
       "id": "heal",
       "on": "hp_below",
       "value": 35,
@@ -193,7 +203,11 @@
           601,
           602,
           1750
-        ]
+        ],
+        "keep_max": {
+          "512": 80,
+          "507": 50
+        }
       }
     },
     {

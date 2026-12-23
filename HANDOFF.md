@@ -1,5 +1,5 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-13 por Claude (R3 cerrado; E5 mínimo, chat de grupo, R4 planes compartidos y R5 trío hechos).
+Actualizado: 2026-12-22 por Claude (combate en equipo con roles y avisos hecho).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. R3–R5 hechos (3 bots); siguiente: escala y jugabilidad (docs/research/SCALE_PLAN.md,
@@ -64,10 +64,12 @@ flota; un solo grupo basta (tope 12), empezar sin grupo porque el líder pasa a 
 el 2026-12-22 (allow de packet_conf ya cargado).
 Resultado 4 HECHO y 5 EN CURSO (2026-12-22; EXTERNAL_REVIEW §8): `scripts/fleet.py run --runtime ../runtime [--bots a,b]`
 (y `stop`); Lia cura y bendice al grupo (`party_skill`) y sigue a un compañero en su campo (`follow_member`, r1_follow).
-Verificado en vivo con Bram. FALTA: meter a Tarin y Nilo en «Bram group» (Bram invita al hablar con ellos; editar party_id en
-la BD no sirve con el char-server encendido, guarda el grupo en memoria) y ver curas en caza normal; después, asistencia en
-combate y respuestas con personalidad sin modelo.
-Grupos en la BD (2026-12-22): «Bram group» (Bram y Lia). Los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
+Combate en equipo HECHO (2026-12-22): roles, Provoke, correa de seguimiento, fuerza del grupo y avisos (agent/callouts.py);
+curas y Provoke vistos en caza normal en moc_fild02. FALTA: correa sin probar con Nilo; la evaluación no conoce las habilidades
+de los monstruos (Sonic Blow mató a Tarin); cada bot elige campo por su cuenta. Editar party_id exige reiniciar el char-server.
+Arranque de rAthena: si m1.py stop da TimeoutError, los procesos heredaron Ctrl+C ignorado del shell (arrancar tras
+SetConsoleCtrlHandler(None, False)).
+Grupos en la BD (2026-12-22): «Bram group» (Bram, Lia, Tarin y Nilo). Los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).
 ## Archivos relevantes
 scripts/run_r1.py; scripts/build_r1_profile.py; config/r1-policy*.json; bridge/r1/; bridge/lib/R1Log.pm.
 docs/CURRENT_STATE.md; docs/ROADMAP.md; docs/ARCHITECTURE.md; docs/research/AUDIT-2026-12.md.

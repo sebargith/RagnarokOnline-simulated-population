@@ -401,7 +401,8 @@ class SharedPlan(Base):
     def test_plan_ends_on_death_there_leaving_or_peer_offline(self):
         tarin = self.bot('Tarin')
         tarin.plan = {'field': 'prt_fild06', 'with': 'Nilo', 't': self.clock.t, 'offline': None}
-        tarin.step([{'type': 'died', 'map': 'prt_fild06', 't': self.clock.t}])
+        r = tarin.step([{'type': 'died', 'map': 'prt_fild06', 't': self.clock.t}])
+        tarin.step([self.done(r)])                                # R5: the death callout, said
         self.assertIsNone(tarin.plan_field())
         tarin.plan = {'field': 'prt_fild06', 'with': 'Nilo', 't': self.clock.t, 'offline': None}
         tarin.step([{'type': 'party_state', 'joined': True, 'party': 'Nilo group', 'leader': 'Nilo',
