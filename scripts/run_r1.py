@@ -133,7 +133,7 @@ def paths(runtime):
             'events': base/'observer/events.jsonl', 'summary': base/'summary.json',
             'field': base/'field.json', 'decisions': base/'field-decisions.jsonl', 'danger': base/'danger.json',
             'effective': base/'policy-effective.json', 'gear': base/'gear-decisions.jsonl', 'lessons': base/'lessons.json',
-            'life': base/'life.json'}
+            'life': base/'life.json', 'memories': base/'memories.json'}
 
 
 def load(path, default):
@@ -696,6 +696,18 @@ def life_of(runtime):
                 wish=lambda sample: gear_wish(runtime, sample), speed=test.get('life_speed', 1), stay=test.get('life_stay'))
 
 
+def memories_of(runtime):
+    """This bot's memories, caught up with its own event log (a bot that had none starts from its real past)."""
+    from agent.memories import Memories
+    from agent.social import STOCK
+    m = Memories(paths(runtime)['memories'], NAME, items={i: v[0] for i, v in STOCK.items()})
+    for c in CHARACTERS.values():  # who can be remembered: the other project characters, and whoever helps later
+        if c['name'] != NAME:
+            m._peer(c['name'])
+    m.replay(paths(runtime)['observer']/'events.jsonl')
+    return m
+
+
 def plan_decision(runtime, plan, facts):
     """Record an agreed field (R4) as this bot's own field decision, like FieldChoice.poll does."""
     p = paths(runtime)
@@ -740,7 +752,7 @@ def social_controller(runtime, chat=True):
                             fixture=test_fixture(runtime, NAME),
                             field_ids=lambda sample, team=0: own_field_ids(runtime, sample, team),
                             follows=follows(runtime), own_field=lambda: current_field(runtime),
-                            life=life_of(runtime))
+                            life=life_of(runtime), memories=memories_of(runtime))
 
 
 class EventTail:

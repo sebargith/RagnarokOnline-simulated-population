@@ -217,14 +217,14 @@ class Life:
         self._say(line, now)
         self._outing('break', [{'map': TOWN, 'x': x, 'y': y, 'sit': 1, 'seconds': self._seconds(240, 540)}], now + 3, sell=1)
 
-    def heard(self, peer, text, now):
-        """A party member's announcement."""
+    def heard(self, peer, text, now, bond=0):
+        """A party member's announcement; bond: what this bot thinks of it, -1 to 1 (agent/memories.py)."""
         if heard('invite', text):
             self.host = {'peer': peer, 't': now}
         elif heard('leave', text) and self.host and self.host['peer'] == peer:
             self.host = None
         if heard('invite', text) and not self.out:
-            self.invited = {'peer': peer, 'at': now + 3 + zlib.crc32(f'{self.me}|{int(now)}'.encode()) % 9}
+            self.invited = {'peer': peer, 'bond': bond, 'at': now + 3 + zlib.crc32(f'{self.me}|{int(now)}'.encode()) % 9}
         elif heard('leave', text) and self.out and self.out['kind'] == 'break' and self.out['phase'] == 'there' \
                 and self.out.get('with') == peer:
             self.out['quiet'] = True  # up together: one line is enough
@@ -250,10 +250,11 @@ class Life:
             return None
         near = CLOSE_EXTRA if self.progress() >= CLOSE else 0
         if self.invited and now >= self.invited['at']:
-            peer, self.invited = self.invited['peer'], None
+            peer, bond, self.invited = self.invited['peer'], self.invited['bond'], None
             if human:
                 return None
-            if not near and (st['fatigue'] >= JOIN_FATIGUE or st['company'] >= JOIN_COMPANY):
+            if not near and (st['fatigue'] >= JOIN_FATIGUE - .25 * bond
+                             or st['company'] >= JOIN_COMPANY - .25 * bond):
                 self._break(now, 'join', True)
                 self.out['with'] = peer
             elif zlib.crc32(f'{self.me}|{int(now)}|answer'.encode()) % 2:  # not everyone answers
@@ -295,12 +296,18 @@ class Life:
     def sitting(self):
         return bool(self.out and self.out['kind'] == 'break' and self.out['phase'] == 'there')
 
-    def talk(self, now, monsters):
+    def talk(self, now, monsters, recall=None):
         """Something of its own to say while sitting with others, each once per sitting; None when there is nothing."""
         if not self.sitting() or now - self.talked < SMALL_TALK_S:
             return None
         done, goal = self.state.get('done'), self.state['goal']
         topics = []
+        if recall and 'memory' not in self.told and not done:
+            text = recall()  # one shared memory or opinion per sitting (agent/memories.py)
+            if text:
+                self.told.add('memory')
+                self.talked = now
+                return text
         if done:
             topics.append(('goal_done', TALK['goal_done'][0 if done['kind'] == 'gear' else 1], done))
         if self.scare in monsters:

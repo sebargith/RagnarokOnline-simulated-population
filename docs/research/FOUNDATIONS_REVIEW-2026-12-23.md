@@ -1,7 +1,7 @@
 # Revisión de los cimientos — 2026-12-23
 
 Pregunta del usuario: ¿son las bases actuales las más aptas para un servidor cuyos jugadores artificiales se sientan lo más
-parecido posible a personas? Investigación web y medición propia. **Orden aprobado el 2026-12-23; paso 1 hecho (§11).**
+parecido posible a personas? Investigación web y medición propia. **Orden aprobado el 2026-12-23; paso 1 hecho (§11); paso 2 programado, sin probar en vivo (§12).**
 
 ## 1. Conclusión
 
@@ -187,3 +187,21 @@ sentado; una meta cumplida; el freno con una persona conectada en el grupo.
 
 **Límites conocidos.** Tras avisar pueden tardar hasta medio minuto en irse, porque terminan la pelea. No pasean ni miran puestos.
 Las frases son una lista corta: se notarán repetidas hasta el paso 3.
+
+## 12. Paso 2: recuerdos y opiniones (2026-12-23, en curso)
+
+**Estado: programado y con pruebas automáticas; todavía no se ha ejecutado con bots.**
+
+- **Momentos** (`agent/memories.py`), solo de sucesos propios: me curaron con menos de media vida, me dieron algo, morí y quién
+  estaba al lado, cayó un compañero, subí de nivel acompañado, me negaron algo.
+- **Lazo** con cada compañero, de −1 a 1. Se apaga en semanas. Lo mismo pesa distinto según el carácter (agradecido, rencoroso,
+  cálido). Las ventas no cuentan.
+- **Lugares y monstruos:** muertes, presas y sustos propios.
+- **Qué cambia:** sentados, cuentan un momento por descanso al de al lado, preferido el más amigo. Cada momento se cuenta una vez
+  por oyente; una opinión puede repetirse a los 7 días. Quien contesta sobre un lugar o monstruo lo hace desde su propia
+  experiencia. Un amigo convence antes para descansar y recibe otro saludo. El modelo de chat recibe la opinión y los momentos.
+- **Pasado real:** la primera vez se reconstruye del registro del propio bot. En un ensayo sin conectar bots, Tarin recordó la cura
+  de Lia en moc_fild02 y sus dos muertes allí.
+
+**Límites.** Frases fijas en dos tonos. Bram y Lia casi no tienen pasado. Los registros incluyen tandas de prueba. El campo de caza
+aún no depende de la opinión sobre el lugar.

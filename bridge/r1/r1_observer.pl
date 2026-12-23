@@ -78,10 +78,12 @@ sub hurt {
 }
 
 # Other party members online on this map (the server's view of the party).
-sub party_here {
+sub party_here { return scalar @{party_names()} }
+sub party_names {
     my $users = $char && $char->{party} && $char->{party}{joined} ? $char->{party}{users} || {} : {};
     my $map = map_name();
-    return 0 + grep { $_ ne $accountID && $users->{$_}{online} && ($users->{$_}{map} // '') =~ /^\Q$map\E(?:\.gat)?$/ } keys %$users;
+    return [sort map { $users->{$_}{name} // '?' }
+        grep { $_ ne $accountID && $users->{$_}{online} && ($users->{$_}{map} // '') =~ /^\Q$map\E(?:\.gat)?$/ } keys %$users];
 }
 
 # A party member's name by account ID: known before the server sends the name of a player just come into view.
@@ -120,7 +122,7 @@ sub sample {
     $inventory{$_->{nameID}} += $_->{amount} for @{$char->inventory->getItems};
     return {connected => 1, map => map_name(), x => 0 + $char->{pos_to}{x}, y => 0 + $char->{pos_to}{y},
      hp => 0 + ($char->{hp} // 0), hp_max => 0 + ($char->{hp_max} // 0),
-     sp => 0 + ($char->{sp} // 0), sp_max => 0 + ($char->{sp_max} // 0), party_hp => party_hp(), party_here => party_here(), skills => skills(), dead => $char->{dead} ? 1 : 0,
+     sp => 0 + ($char->{sp} // 0), sp_max => 0 + ($char->{sp_max} // 0), party_hp => party_hp(), party_here => party_here(), party_names => party_names(), skills => skills(), dead => $char->{dead} ? 1 : 0,
      sitting => $char->{sitting} ? 1 : 0, zeny => zeny(), weight => 0 + ($char->{weight} // 0),
      weight_max => 0 + ($char->{weight_max} // 0), points_free => 0 + ($char->{points_free} // 0),
      points_skill => 0 + ($char->{points_skill} // 0), job_id => 0 + ($char->{jobID} // 0),
