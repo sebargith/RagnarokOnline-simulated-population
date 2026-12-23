@@ -141,6 +141,10 @@ class Memories:
             hp = ((self.s or {}).get('party_hp') or {}).get(e['player'])
             if hp and hp[0] < NEAR_DEATH * hp[1]:
                 self._moment('helped', e['player'], t, .04 * self.warm)
+        elif kind == 'healed' and e.get('skill') == HEAL and e.get('by'):
+            s = self.s or {}
+            if s.get('hp', 1) < NEAR_DEATH * (s.get('hp_max') or 1):
+                self._moment('saved', e['by'], t, .2 * self.grateful, map=s.get('map'))
         elif kind == 'act_done' and e.get('action') in ('deal_receive', 'deal_give') and e.get('peer') and not e.get('zeny'):
             got = e['action'] == 'deal_receive'
             self._moment('gift' if got else 'gave', e['peer'], t, (.15 * self.grateful) if got else .04 * self.warm,
@@ -208,6 +212,18 @@ class Memories:
         p['saved'] += kind == 'saved'
         self.state['moments'].append({'kind': kind, 'peer': peer, 't': t, **{k: v for k, v in facts.items() if v is not None}})
 
+    def meet(self, name, t):
+        """A person it has talked with: from now on remembered like anyone else."""
+        self._bond(self._peer(name), .01 * self.warm, t)
+
+    def experience(self):
+        """For the chat model: what places and monsters did to this bot."""
+        maps = [(f"died {m['deaths']} times in {n}" if m['deaths'] else f'hunted {round(m["minutes"] / 60, 1)} hours in {n}, never died')
+                for n, m in sorted(self.state['maps'].items(), key=lambda kv: -kv[1]['minutes'])
+                if '_fild' in n and (m['deaths'] or m['minutes'] >= 20)]
+        mobs = [f"{n} hit me very hard {m['scares']} times and killed me {m['deaths']} times" for n, m in self.state['mobs'].items()]
+        return maps[:4] + mobs[:3]
+
     # -- what it thinks
     def bond(self, peer):
         p = self.state['peers'].get(peer)
@@ -215,7 +231,8 @@ class Memories:
 
     def opinion(self, peer):
         b = self.bond(peer)
-        return 'good friend' if b >= FRIEND else 'likes them' if b >= LIKE else 'a bit annoyed with them' if b <= COLD else 'neutral'
+        return ('a good friend' if b >= FRIEND else 'good company, I like them' if b >= LIKE else 'a bit annoying lately' if b <= COLD
+                else 'alright, we do not know each other that well yet')
 
     def greeting(self, peer):
         """How it greets this one; None for the usual greeting."""

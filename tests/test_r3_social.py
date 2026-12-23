@@ -110,8 +110,8 @@ class Greeting(Base):
         self.assertIsNone(c.step([]))   # no talker: no reply, and no greeting either
         c.close()
 
-    def test_ignores_humans_observer_self_and_stale_sightings(self):
-        for name in ('Visitor', 'SomeHuman', 'Nilo'):
+    def test_ignores_the_observer_self_and_stale_sightings(self):
+        for name in ('Visitor', 'Nilo'):
             self.assertIsNone(self.c.step([seen(name, self.clock.t)]), name)
         self.assertIsNone(self.c.step([seen('Tarin', self.clock.t - STALE_S - 1)]))
 
@@ -584,7 +584,7 @@ class Party(Base):
         self.clock.t += RETRY_S
         self.assertEqual(self.c.step([])['action'], 'party_invite')
 
-    def test_follower_accepts_only_the_known_leaders_party(self):
+    def test_follower_accepts_the_leaders_party_and_not_another_bots(self):
         c = self.controller(me='Tarin')
         try:
             t = self.clock.t
@@ -593,7 +593,7 @@ class Party(Base):
             self.assertEqual((r['action'], r['party'], r['accept']), ('party_reply', 'Nilo group', True))
             self.clock.t += 6
             c.step([self.done(r)])
-            r = c.step([invite('Evil group')])
+            r = c.step([invite('Tarin group')])
             self.assertEqual((r['action'], r['accept']), ('party_reply', False))
             self.clock.t += 6
             c.step([self.done(r)])

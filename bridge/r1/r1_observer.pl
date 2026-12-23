@@ -51,6 +51,13 @@ $hooks = Plugins::addHooks(
     ['packet_attack', sub { hurt($_[1], $_[1]{dmg}, 0) }],
     ['packet_skilluse', sub { my $h = $_[1];
         hurt($h, $h->{damage}, $h->{skillID});
+        # Healed or blessed by another player.
+        if ($accountID && ($h->{targetID} // '') eq $accountID && ($h->{sourceID} // '') ne $accountID
+                && ($h->{skillID} // 0) =~ /^(?:28|29|34)$/) {
+            my $by = $playersList ? $playersList->getByID($h->{sourceID}) : undef;
+            my $name = member_name($h->{sourceID}) // ($by ? $by->{name} : undef);
+            event(healed => {by => $name, skill => 0 + $h->{skillID}}) if defined $name && $name ne '';
+        }
         return unless defined $h->{sourceID} && $accountID && $h->{sourceID} eq $accountID;
         my $player = defined $h->{targetID} && $h->{targetID} ne $accountID && $playersList
             ? $playersList->getByID($h->{targetID}) : undef;

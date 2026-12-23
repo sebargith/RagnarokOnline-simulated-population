@@ -8,10 +8,12 @@ observes and stops them.
 import argparse
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
 import time
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -92,6 +94,25 @@ def stop_all(runtime, bots):
     return errors
 
 
+def start_model():
+    """The local chat model's server (people are answered with it): started here if it is not running.
+    Returns the process to stop at the end, or None (already running, or not installed: plain replies)."""
+    endpoint = json.loads((ROOT/'config/m2-operating.json').read_text(encoding='utf-8'))['endpoint']
+    try:
+        urllib.request.urlopen(endpoint + '/api/version', timeout=3).close()
+        return None
+    except OSError:
+        pass
+    exe = shutil.which('ollama')
+    return exe and subprocess.Popen([exe, 'serve'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+
+def stop_model(process):
+    if process and process.poll() is None:  # with the model it may have loaded
+        subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)
+
+
 def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
     taken = [b for b in bots if (bot_dir(runtime, b)/'processes.json').exists()]
     if taken:
@@ -99,6 +120,7 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
     began = time.time()
     report = {'bots': bots, 'seconds': seconds, 'began': began, 'launch_s': {}, 'errors': []}
     watchers, tails, summaries = {}, {}, {}
+    model = start_model()
     try:
         for bot in bots:
             base = bot_dir(runtime, bot)
@@ -141,6 +163,7 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
                 w.wait(timeout=STOP_WAIT_S)  # it writes its summary once its client is gone
             except subprocess.TimeoutExpired:
                 w.kill()
+        stop_model(model)
     by_bot = {b: t.poll() for b, t in tails.items()}
     each = {b: run_r1.load(p, {}) for b, p in summaries.items()}
     if len(watchers) == len(bots) and not report['errors']:

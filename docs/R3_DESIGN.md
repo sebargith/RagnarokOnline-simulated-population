@@ -95,7 +95,7 @@ bots N s más tras el objetivo cazando el campo entero (mide kills/h); `--leave-
 
 ## Fuera de alcance
 
-Tres o más bots, mercado con precios (E5 completo), chat con jugadores humanos, gremios, PvP, búsqueda web.
+Tres o más bots, mercado con precios (E5 completo), chat con jugadores humanos (era solo el alcance de R3; hecho el 2026-12-23, `agent/people.py`), gremios, PvP, búsqueda web.
 
 ## Decisiones del usuario (2026-12-12)
 

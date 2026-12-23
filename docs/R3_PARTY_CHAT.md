@@ -30,7 +30,7 @@ casillas y el chat público solo llega a unas 9. Además, hoy una conversación 
 
    Si un borrador coincide con una línea fija de comercio, se descarta.
 4. **Aislamiento sin cambios.** Cada bot usa solo sus propios eventos y su propia memoria. El observador
-   (Visitor) y los humanos se ignoran.
+   (Visitor) y los humanos se ignoraban en esta fase; ya no: `agent/people.py` (2026-12-23).
 
 ## Aceptación (fijada antes de la prueba)
 

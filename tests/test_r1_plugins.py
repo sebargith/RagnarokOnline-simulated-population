@@ -478,11 +478,11 @@ class Act(unittest.TestCase):
 
     def test_party_actions_are_bounded_and_explicit(self):
         out, events = self.run_perl(PARTY_CHECK)
-        self.assertEqual(out, 'sendPartyOrganize,Nilo group|sendPartyJoinRequestByName,Tarin|'
+        self.assertEqual(out, 'sendPartyOrganize,Nilo group|sendPartyJoinRequestByName,Far|sendPartyJoinRequestByName,Tarin|'
                               'sendPartyJoinRequestByNameReply,P1,1')
         self.assertEqual([(e['type'], e['id'], e.get('error', '')) for e in events], [
             ('act_failed', 'a', 'not in a party'), ('act_failed', 'b', 'bad party name'), ('act_done', 'c', ''),
-            ('act_failed', 'd', 'already in a party'), ('act_failed', 'e', 'peer too far'), ('act_done', 'f', ''),
+            ('act_failed', 'd', 'already in a party'), ('act_done', 'e', ''), ('act_done', 'f', ''),
             ('act_failed', 'g', 'not the party leader'), ('act_failed', 'h', 'no pending invite'),
             ('act_failed', 'i', 'invite from another party'), ('act_done', 'j', ''),
             ('act_failed', 'k', 'not in a party')])

@@ -113,9 +113,12 @@ class LifeTest(unittest.TestCase):
         l.note({'type': 'life', 'phase': 'end', 'why': 'time', 't': self.clock.t})
         self.assertEqual(l.state['afk'], .8)
 
-    def test_no_pause_of_its_own_with_a_person_in_the_party_in_a_fight_or_off_the_field(self):
+    def test_no_pause_in_a_fight_or_off_the_field_and_a_person_is_invited(self):
+        l = self.ready(fatigue=1.1, afk=2)
+        self.assertIsNone(l.next(self.clock.t, 'f', human=True), 'tires later, never away')
+        l.state['fatigue'] = 1.4
+        self.assertTrue(life.heard('invite', l.next(self.clock.t, 'f', human=True)['say']))
         l = self.ready(fatigue=2, company=2, afk=2)
-        self.assertIsNone(l.next(self.clock.t, 'f', human=True))
         self.assertIsNone(l.next(self.clock.t, 'f', busy=True))
         self.assertIsNone(l.next(self.clock.t, 'g'))
         l.s['hp'] = 20

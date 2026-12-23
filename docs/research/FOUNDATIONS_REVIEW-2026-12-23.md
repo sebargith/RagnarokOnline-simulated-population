@@ -214,3 +214,27 @@ desean «good hunting». Estos arreglos, salvo la respuesta estando sentados, so
 
 **Límites.** Frases fijas en dos tonos. Bram y Lia casi no tienen pasado. Los registros incluyen tandas de prueba. El campo de caza
 aún no depende de la opinión sobre el lugar.
+
+## 13. Paso 3, primera parte: hablar con personas (2026-12-23)
+
+**Origen de la regla retirada.** «Los humanos se ignoran» era el alcance de la fase R3 (2026-12-13) y quedó como prohibición. El
+usuario no la pidió.
+
+**Qué hace `agent/people.py`.** Contestan por el canal usado (público, grupo o susurro), en el idioma de la persona, con el modelo local y
+hechos, planes, opiniones y recuerdos propios. Responde uno solo: el nombrado, el que ya hablaba con ella o uno por sorteo; si calla
+15 s, sigue otro. A un saludo general contestan dos. Sin modelo hay una respuesta corta. Saludan a quien llega, agradecen una cura, la
+recuerdan como a cualquier compañero, aceptan su invitación a grupo si están libres, y el líder la invita si lo pide.
+
+**Otras reglas retiradas:** ignorar a Visitor; tope de 6 líneas por charla y 30 por hora con personas; invitar solo a 9 casillas;
+no descansar nunca con una persona en el grupo (ahora aguantan más e invitan siempre).
+
+**Probado en vivo** con un personaje que hacía de persona (respuesta habitual en 5–8 s; la primera, hasta 17 s, mientras carga el modelo):
+- «¿has muerto alguna vez en moc_fild02?» — «si, mori dos veces alli» (cierto).
+- «Tarin que opinas de Lia?» — «me cae bien, es buena companera».
+- «donde queda la mejor tienda de cartas raras?» — «no tengo ni idea de donde esta».
+- «me invitas al grupo?» — invitación, entrada y bienvenida de los demás.
+
+**Corregido después, solo con prueba automática:** tres daban la bienvenida con casi la misma frase.
+
+**Límites.** No hacen lo que se les pide (seguirte, curarte, ir a un sitio); solo invitar al grupo. Un intercambio iniciado por una
+persona se rechaza solo a los 10 s. Los acentos se quitan. No se ha probado con el cliente gráfico del usuario.

@@ -45,7 +45,7 @@ and hands at most one request at a time to r1_act.
   'propose': field (propose it once at the start, and move there too if accepted)}.
 - Limits, here and again in r1_act: MAX_PER_HOUR messages; nothing while dead or below half HP;
   public lines only when the peer is close enough to hear (r1_act 'near'), retried for RETRY_WINDOW_S.
-- Humans and the graphical observer are never addressed or answered.
+- People (anyone who is not a project bot) are greeted, answered, remembered and let into the party: agent/people.py.
 - Audience (scale plan, docs/research/SCALE_PLAN.md): the chat model drafts a reply only when someone could read it:
   a non-bot character in view for a public line (a human player or the graphical observer), or a non-bot member
   online in the party for a party line, or the user watching this bot (agent/observed.py: the panel shows its
@@ -62,6 +62,7 @@ from pathlib import Path
 from agent.callouts import Callouts, PATTERNS, heard_town, is_callout
 from agent.conversation import TEXT_MAX
 from agent.life import is_life_line
+from agent.people import People
 
 GREETING = 'Hi {name}!'
 GREET_COOLDOWN_S = 30 * 60
@@ -197,6 +198,7 @@ class SocialController:
         self.ignore = set(ignore)
         self.path = Path(state_path)
         self.state = self._load()
+        self.people = People(self)
         self.callouts = Callouts(me, self._battle_party)  # R5: party lines about own battle events
         self.inflight = None   # the request handed to r1_act and not answered yet
         self.outbox = None     # a drafted line waiting for the peer to come close enough
@@ -509,7 +511,8 @@ class SocialController:
             inv, self.invite = self.invite, None
             if now - inv['t'] <= INVITE_REPLY_S:
                 leader = self.leader()
-                accept = leader != self.me and inv['party'] == party_name(leader) and not self.in_party()
+                own = inv['party'] in {party_name(n) for n in self.peers | {self.me}}
+                accept = not self.in_party() and (not own or leader != self.me and inv['party'] == party_name(leader))
                 return self._party_act('party_reply', 'invite', now, party=inv['party'], accept=accept)
         if self.party is None:
             return None  # membership unknown yet
@@ -760,6 +763,8 @@ class SocialController:
                     self.present[name] = e['t']
                     if name in self.peers:
                         self._bump(name, 'seen')
+                    elif self.people.is_person(name):
+                        self.people.appeared(name, e['t'])
                 else:
                     self.present.pop(name, None)
             elif kind in ('map', 'disconnected', 'in_game'):
@@ -771,6 +776,14 @@ class SocialController:
                 self.party = e
             elif kind == 'party_invite':
                 self.invite = {'party': e.get('party', ''), 't': e['t']}
+            elif kind == 'healed' and self.people.is_person(e.get('by')):
+                self.people.helped(e['by'], e['t'])
+            elif kind == 'chat' and self.people.is_person(e.get('speaker')):
+                self.people.hear(e['speaker'], e.get('text') or '', e.get('channel'), e['t'])
+            elif kind == 'chat' and e.get('speaker') in self.peers and e.get('channel') != 'whisper' \
+                    and not trade_line(e.get('text') or '') \
+                    and (self.people.talking(e.get('channel'), e['t']) or self.people.meant(e.get('text') or '')):
+                self.people.bot_spoke(e['speaker'], e['channel'], e['t'], e.get('text') or '')  # an answer to that person, not an opener
             elif kind == 'chat' and e.get('channel') == 'party':
                 text = (e.get('text') or '').strip()
                 if e.get('speaker') in self.peers and text and not trade_line(text):  # own lines: from act_done
@@ -789,7 +802,9 @@ class SocialController:
                         c['due'] = e['t']
             elif self.inflight and kind in ('act_done', 'act_failed') and e.get('id') == self.inflight['id']:
                 f, self.inflight = self.inflight, None
-                if f['kind'] == 'life':
+                if f['kind'].startswith('person'):
+                    self.people.result(f, kind == 'act_done', str(e.get('error', '')), now)
+                elif f['kind'] == 'life':
                     self.life.result(f['about'], kind == 'act_done', str(e.get('error', '')), now)
                 elif f['kind'] == 'town':
                     if kind == 'act_done':
@@ -878,6 +893,9 @@ class SocialController:
             return None
         if self.life and self.life.away():
             return self._life_step(now)
+        person = self.people.step(now)
+        if person:
+            return person
         party = self._party_step(now) or self._trade_step(now)
         if party:
             return party
@@ -897,7 +915,7 @@ class SocialController:
             elif now - self.tried.get(o['peer'], 0) >= RETRY_S and self._fit():
                 return self._say('say', o['peer'], o['text'], now, o.get('channel', 'public'))
         # 2. A drafted reply that just arrived.
-        if self.talker:
+        if self.talker and not self.people.busy():
             drafted = self.talker.poll()
             c = drafted and drafted.get('text') and self.open_conversation(drafted['peer'])
             if c and not capped and self._fit() and not trade_line(drafted['text']):

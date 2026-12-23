@@ -232,7 +232,8 @@ class Life:
             self.todo.append({'action': 'resume', 'kind': 'resume', 'at': now + 2 + self.seat[0] % 4, 'until': now + 60})
 
     def next(self, now, field, human=False, busy=False):
-        """The next request, or None. field: the hunt field; human: a person is in the party (it stays with them)."""
+        """The next request, or None. field: the hunt field; human: a person is in the party: this bot tires later,
+        always invites, and is not away meanwhile."""
         dropped = [r for r in self.todo if now > r['until']]
         self.todo = [r for r in self.todo if now <= r['until']]
         if any(r['kind'] == 'outing' for r in dropped):
@@ -252,8 +253,6 @@ class Life:
         near = CLOSE_EXTRA if self.progress() >= CLOSE else 0
         if self.invited and now >= self.invited['at']:
             peer, bond, self.invited = self.invited['peer'], self.invited['bond'], None
-            if human:
-                return None
             if not near and (st['fatigue'] >= JOIN_FATIGUE - .25 * bond
                              or st['company'] >= JOIN_COMPANY - .25 * bond):
                 self._break(now, 'join', True)
@@ -261,16 +260,18 @@ class Life:
             elif zlib.crc32(f'{self.me}|{int(now)}|answer'.encode()) % 2:  # not everyone answers
                 self._say('pass_goal' if near else 'pass', now)
             return self.todo[0] if self.todo else None
-        if human or self.invited or now - self.started < SETTLE_S / self.speed or (st['last'] is not None and now - st['last'] < MIN_BETWEEN_S / self.speed):
+        if human:
+            near += CLOSE_EXTRA
+        if self.invited or now - self.started < SETTLE_S / self.speed or (st['last'] is not None and now - st['last'] < MIN_BETWEEN_S / self.speed):
             return None
         if st['fatigue'] >= FULL + near or st['company'] >= FULL + near:
             if self.host and now - self.host['t'] < HOST_S:
                 self._break(now, 'late', True)
                 self.out['with'] = self.host['peer']
                 return self.todo[0]
-            invite = st['company'] >= FULL or zlib.crc32(f'{self.me}|{int(now)}|ask'.encode()) % 100 < 40 + 50 * self.social
+            invite = human or st['company'] >= FULL or zlib.crc32(f'{self.me}|{int(now)}|ask'.encode()) % 100 < 40 + 50 * self.social
             self._break(now, 'invite' if invite else 'alone', invite)
-        elif st['afk'] >= FULL:
+        elif st['afk'] >= FULL and not human:
             seconds = self._seconds(110, 260)
             self._say('afk', now, n=max(1, round(seconds / 60)))
             self._outing('afk', [{'here': 1, 'sit': 1, 'seconds': seconds}], now + 2)

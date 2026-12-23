@@ -13,6 +13,7 @@ Build a persistent community of believable AI players on a classic/pre-Renewal R
 
 ## Execution
 
+- People can talk with the bots, and the bots answer, remember and group with them. Question any inherited rule that hurts the goal above: check where it came from, and if the user did not set it, change it and say so.
 - Inspect Git status and relevant files before edits. Preserve unrelated changes. Keep one cohesive objective per chat and avoid unrelated refactoring.
 - Prefer a small working slice, established interfaces, and the simplest maintainable solution. Do not add distributed infrastructure, reinforcement learning, or a generic agent framework without demonstrated need.
 - For substantial work, state a short plan and observable acceptance criteria. Proceed with reversible decisions inside the authorized scope. Ask only when missing information or a material change in scope, cost, compatibility, data, or deployment requires a user decision. Existing authorization persists.

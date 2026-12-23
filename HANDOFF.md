@@ -1,5 +1,5 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-23 por Claude (vida cotidiana, y recuerdos y opiniones, hechos).
+Actualizado: 2026-12-23 por Claude (vida cotidiana, recuerdos y conversación con personas, hechos).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. R3–R5 hechos (3 bots); siguiente: escala y jugabilidad (docs/research/SCALE_PLAN.md,
@@ -75,7 +75,11 @@ bot) y `bridge/r1/r1_life.pl` (ir, sentarse, volver). Límites y resultados en F
 `runtime/shared/r3-fixture.json` con `{"Lia": {"life_speed": 20, "life_stay": 60}}` (borrar después). 
 Paso 2 HECHO (2026-12-23): `agent/memories.py` (momentos y opiniones por bot, `memories.json`, reconstruidos de su propio
 `observer/events.jsonl`). Visto en vivo: un recuerdo verdadero contado al de al lado y su respuesta (FOUNDATIONS_REVIEW §12).
-SIGUIENTE: paso 3, chat más humano. Decisión del usuario pendiente: `agent/social.py` nunca habla ni contesta a personas (regla de R3).
+Paso 3 EMPEZADO (2026-12-23): los bots hablan con personas (`agent/people.py`; FOUNDATIONS_REVIEW §13). La regla de ignorarlas era del
+proyecto, no del usuario; él pide cuestionar toda regla heredada que estorbe al objetivo. `fleet.py` arranca Ollama si falta y lo cierra al final.
+Prueba en vivo con una persona simulada: fixture `{"Sela": {"puppet": true}, "Tarin": {"people": ["Sela"]}, ...}` y act.request de Sela.
+SIGUIENTE: resto del paso 3: frases de los bots entre ellos más cortas y variadas; atender peticiones de personas (ven, sígueme,
+cúrame) y aceptar sus intercambios (hoy r1_act los rechaza a los 10 s).
 Si m1.py start dice «Process registry exists» tras reiniciar el equipo: `m1.py stop` limpia el registro (comprueba el ejecutable) y luego start.
 El usuario habla en español desde el 2026-12-23; prioridad: que los bots se sientan y vivan como jugadores reales.
 Conocido: parar una tanda a mitad de un trato lo deja `pending` y bloquea los siguientes de ese bot (dos veces con Lia, resuelto a mano).

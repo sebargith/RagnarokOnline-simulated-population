@@ -725,17 +725,16 @@ def plan_decision(runtime, plan, facts):
 
 def social_controller(runtime, chat=True):
     """R3 social controller of this character (agent/social.py): greets the other project bots and,
-    with the local chat model, answers them in short bounded conversations. Its relationship memory
-    lives in this character's own directory; the graphical observer account is never addressed."""
+    with the local chat model, answers them in short bounded conversations, and people for as long as they
+    talk (agent/people.py). Its relationship memory lives in this character's own directory."""
     from agent.social import SocialController
     from agent.relations import Relations
     from agent.hunting import temperament
-    try:
-        observer = json.loads((ROOT/'config/r1-observer.json').read_text(encoding='utf-8'))['character']
-    except (OSError, ValueError, KeyError):
-        observer = None
     base = paths(runtime)['base']
     base.mkdir(parents=True, exist_ok=True)
+    test = test_fixture(runtime, NAME) or {}
+    if test.get('puppet'):  # a live test speaks for it through act.request
+        return None
     talker = None
     if chat:
         from agent.conversation import Talker
@@ -743,8 +742,9 @@ def social_controller(runtime, chat=True):
         talker = Talker(build_role('chat'), NAME, PERSONAS[temperament(NAME)])
     from agent.deals import DealLedger, server_count
     from agent.observed import Observed
-    return SocialController(NAME, [c['name'] for c in CHARACTERS.values()], base/'social.json',
-                            ignore=[observer] if observer else [], talker=talker,
+    peers = [c['name'] for c in CHARACTERS.values() if c['name'] not in test.get('people', ())]  # people: taken for persons
+    return SocialController(NAME, peers, base/'social.json',
+                            talker=talker,
                             observed=Observed(runtime, NAME),
                             relations=Relations(base/'social.sqlite', NAME),
                             ledger=DealLedger(base/'deals.sqlite', NAME),

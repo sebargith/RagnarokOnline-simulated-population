@@ -6,7 +6,7 @@
 #                 "text": "<= 120 printable chars, never starting with @ or / (no commands)",
 #                 "near": "<optional name: send only if that player is in view within NEAR_MAX cells>"}
 #   party_create {"name": "<1-23 letters, digits, spaces>"}        (not in a party)
-#   party_invite {"to": "<name>"}   (party leader; that player in view within NEAR_MAX cells)
+#   party_invite {"to": "<name>"}   (party leader; the server finds the player by name, at any distance)
 #   party_reply  {"party": "<name>", "accept": true|false}  (the pending invite must be from that party)
 #   party_leave  {}
 #   outing       {"stops": [...], "sell": 0|1}  a pause: walk, sit, come back (r1_life.pl)
@@ -42,7 +42,7 @@ use AI ();
 use Utils ();
 use R1Log;
 
-use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 5, MAX_PER_HOUR => 60, PARTY_PER_HOUR => 12, TOWN_PER_HOUR => 12, EMOTE_PER_HOUR => 40, EMOTE_MAX => 40,
+use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 3, MAX_PER_HOUR => 240, PARTY_PER_HOUR => 12, TOWN_PER_HOUR => 12, EMOTE_PER_HOUR => 40, EMOTE_MAX => 40,
     NEAR_MAX => 9, INVITE_TTL_S => 60, DEAL_PER_HOUR => 6, DEAL_TTL_S => 75, TRADE_RANGE => 2, AMOUNT_MAX => 3,
     INCOMING_GRACE_S => 10, SETTLE_S => 3, ZENY_MAX => 1000};
 # Consumables only (never gear): potions, herbs, fruit, wings.
@@ -144,8 +144,6 @@ sub party_invite {
     my $me = $char->{party}{users} && $accountID ? $char->{party}{users}{$accountID} : undef;
     return 'not the party leader' unless $me && $me->{admin};
     return 'already a member' if grep { ($_->{name} // '') eq $to } values %{$char->{party}{users} || {}};
-    my $error = peer_error($to);
-    return $error if $error;
     return ('', sub { $messageSender->sendPartyJoinRequestByName($to) }, to => $to);
 }
 
