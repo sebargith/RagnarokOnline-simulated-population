@@ -1,6 +1,7 @@
 //===== R1 observer =========================================
 // Lets the user watch the bots in the graphical client with the observer account
-// (__OBSERVER_ACCOUNT__, character Visitor). On login that character is hidden
+// (__OBSERVER_ACCOUNT__, character __OBSERVER_CHARACTER__; the account's other characters play as
+// anyone else, in sight). On login that character is hidden
 // (@hide: no other client, bot or player, receives it) and follows the character named
 // in ragnarok.r1_observe, which the R1 panel sets, or the one given with
 // "@observe <name>". rAthena's own follow walks behind the target and teleports to
@@ -10,12 +11,13 @@
 -	script	R1Observer	-1,{
 OnInit:
 	.observer = __OBSERVER_ACCOUNT__;
+	.hidden$ = "__OBSERVER_CHARACTER__";
 	bindatcmd "observe", strnpcinfo(3) + "::OnCommand", 0, 99;
 	end;
 
 OnCommand:
-	if (getcharid(3) != .observer) {
-		dispbottom "@observe is only for the observer account.";
+	if (getcharid(3) != .observer || strcharinfo(0) != .hidden$) {
+		dispbottom "@observe is only for " + .hidden$ + ".";
 		end;
 	}
 	.@name$ = implode(.@atcmd_parameters$, " ");
@@ -28,7 +30,7 @@ OnCommand:
 	end;
 
 OnPCLoginEvent:
-	if (getcharid(3) != .observer)
+	if (getcharid(3) != .observer || strcharinfo(0) != .hidden$)
 		end;
 	@r1_target$ = "";
 	addtimer 1000, strnpcinfo(3) + "::OnFollow";

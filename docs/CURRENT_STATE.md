@@ -27,6 +27,7 @@ Tarin y Nilo cambiaron de clase con `first_job` (`completed/job_changed`, confir
 - **Modelos:** planner Groq `gpt-oss-120b` con respaldo Gemma 4 12B local; solo elige campo entre opciones validadas.
 - **Panel:** `tools/r1-panel.cmd [nilo|tarin]`, ventana propia que solo lee: selector de bots, estadísticas de la
   sesión y botón «Ver en el juego» (mapa real con el bot, su ruta, monstruos, jugadores y NPC; plugin `r1_live`).
+  `Traveler`, en la misma cuenta, es el personaje visible del usuario para tratar con los bots (2026-12-23).
   Botón «Juego real»: el observador `Visitor` en el cliente gráfico sigue al bot elegido (NPC
   `r1-observer`, `@hide` + `@follow`); el inicio de sesión gráfico lo hace el usuario.
   Ruta de la sesión (mapas en orden con tiempo, kills y actividad) y cuota compartida del modelo

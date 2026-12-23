@@ -2,6 +2,7 @@
   "note": "Graphical observer: the user's own account in runtime/player-client watches the bots (config/npc/r1-observer.txt). Credentials stay in runtime/player-client/PLAYER_ACCOUNT.txt; the user logs in.",
   "account_id": 2000020,
   "character": "Visitor",
+  "visible_character": "Traveler",
   "client": "player-client/Play-Local.cmd",
   "client_exe": "2013-08-07aRagexe_patched.exe",
   "client_autologin": "player-client/Play-Observer.cmd",

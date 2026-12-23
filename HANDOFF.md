@@ -78,6 +78,8 @@ Paso 2 HECHO (2026-12-23): `agent/memories.py` (momentos y opiniones por bot, `m
 Paso 3 EMPEZADO (2026-12-23): los bots hablan con personas (`agent/people.py`; FOUNDATIONS_REVIEW §13). La regla de ignorarlas era del
 proyecto, no del usuario; él pide cuestionar toda regla heredada que estorbe al objetivo. `fleet.py` arranca Ollama si falta y lo cierra al final.
 Prueba en vivo con una persona simulada: fixture `{"Sela": {"puppet": true}, "Tarin": {"people": ["Sela"]}, ...}` y act.request de Sela.
+Personaje visible del usuario: `Traveler` (cuenta 2000020, char 150011, novato 1, grupo 20: `@jumpto`, `@hide`), creado a petición suya; el
+NPC `r1-observer` solo esconde ya a `Visitor`. Entrada con el cliente gráfico sin comprobar.
 SIGUIENTE: resto del paso 3: frases de los bots entre ellos más cortas y variadas; atender peticiones de personas (ven, sígueme,
 cúrame) y aceptar sus intercambios (hoy r1_act los rechaza a los 10 s).
 Si m1.py start dice «Process registry exists» tras reiniciar el equipo: `m1.py stop` limpia el registro (comprueba el ejecutable) y luego start.

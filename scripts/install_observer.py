@@ -25,9 +25,9 @@ def config():
     return json.loads((ROOT/'config/r1-observer.json').read_text(encoding='utf-8'))
 
 
-def render(account_id):
+def render(account_id, character='Visitor'):
     text = (ROOT/'config/npc/r1-observer.txt').read_text(encoding='utf-8')
-    return text.replace('__OBSERVER_ACCOUNT__', str(int(account_id))).encode('utf-8')
+    return text.replace('__OBSERVER_ACCOUNT__', str(int(account_id))).replace('__OBSERVER_CHARACTER__', character).encode('utf-8')
 
 
 def sql(statement, workspace=WORKSPACE):
@@ -58,5 +58,5 @@ def stage(root, content):
 if __name__ == '__main__':
     c = config()
     sql(TABLE)
-    stage(RATHENA, render(c['account_id']))
+    stage(RATHENA, render(c['account_id'], c['character']))
     print('Observer table ready and NPC staged; restart the map-server to load it.')
