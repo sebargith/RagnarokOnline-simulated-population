@@ -1,7 +1,7 @@
 # Revisión de los cimientos — 2026-12-23
 
 Pregunta del usuario: ¿son las bases actuales las más aptas para un servidor cuyos jugadores artificiales se sientan lo más
-parecido posible a personas? Investigación web y medición propia. **Orden aprobado el 2026-12-23; paso 1 hecho (§11); paso 2 programado, sin probar en vivo (§12).**
+parecido posible a personas? Investigación web y medición propia. **Orden aprobado el 2026-12-23; paso 1 hecho (§11); paso 2 hecho (§12).**
 
 ## 1. Conclusión
 
@@ -188,9 +188,18 @@ sentado; una meta cumplida; el freno con una persona conectada en el grupo.
 **Límites conocidos.** Tras avisar pueden tardar hasta medio minuto en irse, porque terminan la pelea. No pasean ni miran puestos.
 Las frases son una lista corta: se notarán repetidas hasta el paso 3.
 
-## 12. Paso 2: recuerdos y opiniones (2026-12-23, en curso)
+## 12. Paso 2: recuerdos y opiniones (2026-12-23)
 
-**Estado: programado y con pruebas automáticas; todavía no se ha ejecutado con bots.**
+**Probado en vivo** con cuatro bots (dos tandas de unos 5 min, necesidades aceleradas, 0 muertes). Los recuerdos contados eran
+ciertos según los registros:
+- Tarin a Lia: «Lia, you saved me yesterday in moc_fild02, thank you!»
+- Bram a Tarin: «Tarin, you died yesterday in moc_fild02. Watch out next time.» — «Don't remind me.»
+
+**Corregido por lo visto:** Lia no contestaba por la espera de 5 min entre charlas (sentados es 1 min); el guía llamaba a quien ya
+estaba en su campo o cuando él mismo iba a descansar; quien se une tarde a un descanso lo dice de otra forma; sentados ya no se
+desean «good hunting». Estos arreglos, salvo la respuesta estando sentados, solo tienen prueba automática.
+
+**Sin ver en vivo:** opiniones sobre monstruos o lugares y su respuesta, el saludo de amigo, y si a la larga se repiten.
 
 - **Momentos** (`agent/memories.py`), solo de sucesos propios: me curaron con menos de media vida, me dieron algo, morí y quién
   estaba al lado, cayó un compañero, subí de nivel acompañado, me negaron algo.

@@ -110,6 +110,7 @@ SITTING_COOLDOWN_S = 60     # sitting together, the talk flows easier
 SUPPLY_AI = {'sellAuto', 'buyAuto', 'storageAuto'}  # run_r1.SUPPLY_AI
 
 MID_SENTENCE = re.compile(r'^(That|You|Thanks|Glad|Saving|Next|Want|Finally|Still|Base)\b')  # not a name: 'Lia, that heal...'
+SITTING_HI = ['Hey {peer}, sit down.', 'Hey {peer}!', 'Hi {peer}, tired too?']  # to a greeting, while sitting in town
 
 # Replies without an audience: no model, by the line they answer; picked per bot, peer and line.
 QUIET = [
@@ -139,6 +140,7 @@ AGREE_RE = re.compile(r'^Sure, see you at ([a-z0-9_]{3,16})\.$')
 
 # The party moves as one (R5): the guide is the member whose follow rule names nobody, or the first of them online.
 GUIDE_HEARD_S = 90    # a follower still logging in or dead answers the guide within this
+HERE_S = 20           # on the guide's field this long: it hunts there already
 COMPANY_S = 20        # a member who just came online is told the field after this, once it can answer
 TOWN_HEARD_S = 40     # to finish the current fight before joining a trip
 TOWN_GAP_S = 300      # after an own trip, none is joined for this long
@@ -188,6 +190,7 @@ class SocialController:
         self.follows, self.own_field = follows, own_field or (lambda: None)  # names; () -> current hunt field
         self.memories = memories  # moments and opinions (agent/memories.py)
         self.life = life  # needs, goals and pauses (agent/life.py)
+        self.here = {}  # as guide: member -> on this field since
         self.company, self.told = {}, set()  # as guide: member -> online since; members told the current field
         self.town, self.trip_t, self.trip_shared = None, None, False  # trip to join; last own supply sample
         self.peers = {p for p in peers if p != me}
@@ -246,12 +249,16 @@ class SocialController:
             self.relations.bump(peer, counter)
 
     # -- conversations
+    def _reopen_s(self):
+        """Sitting down the talk flows easier."""
+        return SITTING_COOLDOWN_S if self.life and self.life.sitting() else REOPEN_S
+
     def _open(self, peer, now, channel='public'):
         """The open conversation with peer, a new one, or None while it cools down after closing."""
         c = self.conv.get(peer)
         if c and c['closed'] is None:
             return c
-        if c and now - c['closed'] < REOPEN_S:
+        if c and now - c['closed'] < self._reopen_s():
             return None
         self.conv[peer] = c = {'lines': [], 'turns': 0, 'last': now, 'closed': None, 'due': None, 'channel': channel}
         return c
@@ -294,6 +301,8 @@ class SocialController:
             return own
         for pattern, options in QUIET:
             if pattern.search(last):
+                if options[0] == 'Hi {peer}!' and self.life and self.life.sitting():
+                    options = SITTING_HI
                 pick = zlib.crc32(f'{self.me}|{peer}|{last}'.encode()) % len(options)
                 return options[pick].format(peer=peer)
         return None
@@ -367,7 +376,13 @@ class SocialController:
         self.company = {n: self.company.get(n, now) for n in party}
         self.told &= party
         field = self.own_field()
-        new = party - self.told  # said once for those who come online close together
+        s = self.sample or {}
+        here = party & set(s.get('party_names') or ()) if field and s.get('map') == field else set()
+        self.here = {n: self.here.get(n, now) for n in here}
+        self.told |= {n for n, t in self.here.items() if now - t >= HERE_S}  # hunting here already: nothing to say
+        if self.life and self.life.out:
+            return  # on a pause: nobody is called to a field the guide is not on
+        new = party - self.told - here  # said once for those who come online close together
         if field and not self.proposal and new and now - max(self.company[n] for n in new) >= COMPANY_S:
             self.proposal = {'field': field, 'move': False, 't': now, 'said': False, 'here': True}
 
@@ -970,7 +985,7 @@ class SocialController:
             if peer is None or peer in self.ignore or not self.in_party(peer) or peer not in online:
                 continue
             c = self.conv.get(peer)
-            if c and (c['closed'] is None or now - c['closed'] < (SITTING_COOLDOWN_S if sitting else REOPEN_S)):
+            if c and (c['closed'] is None or now - c['closed'] < self._reopen_s()):
                 continue
             if self.topic:
                 if now < self.topic.get('at', 0):

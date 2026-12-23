@@ -37,6 +37,7 @@ LINES = {
     'invite': ['Break in Prontera, anyone?', 'Tired. Prontera for a bit?', 'Anyone up for sitting in Prontera?'],
     'alone': ['Need a break, back in a bit.', 'Going to sit down in Prontera.', 'Enough for now, short break.'],
     'join': ['Good idea, coming.', 'Me too, omw.', 'Sure, need one too.'],
+    'late': ['Still in Prontera? I need a break too.', 'Still sitting there? Coming.'],
     'pass': ['Not yet, have fun.', "I'll keep going a bit."],
     'pass_goal': ['Can\'t stop now, almost there.', 'Later, so close to my goal.'],
     'afk': ['afk {n} min', 'brb {n} min, food', 'phone, {n} min'],
@@ -264,7 +265,7 @@ class Life:
             return None
         if st['fatigue'] >= FULL + near or st['company'] >= FULL + near:
             if self.host and now - self.host['t'] < HOST_S:
-                self._break(now, 'join', True)
+                self._break(now, 'late', True)
                 self.out['with'] = self.host['peer']
                 return self.todo[0]
             invite = st['company'] >= FULL or zlib.crc32(f'{self.me}|{int(now)}|ask'.encode()) % 100 < 40 + 50 * self.social

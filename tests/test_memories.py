@@ -162,6 +162,38 @@ class MemoriesTest(unittest.TestCase):
         self.assertEqual(self.make('Lia', ('Tarin',)).reply('Tarin', r['text']) in
                          ('Anytime!', 'You would do the same.', 'No problem.'), True)
 
+    def test_sitting_it_answers_someone_it_greeted_two_minutes_ago(self):
+        life = Life('Lia', Path(self.dir.name)/'life.json', ['Tarin'], clock=self.clock)
+        s = SocialController('Lia', ['Tarin'], Path(self.dir.name)/'s.json', clock=self.clock, life=life)
+        s.conv['Tarin'] = {'lines': [], 'turns': 2, 'last': 0, 'closed': self.clock.t - 120, 'due': None}
+        self.assertIsNone(s._open('Tarin', self.clock.t))
+        life.out = {'kind': 'break', 'phase': 'there'}
+        self.assertTrue(s._open('Tarin', self.clock.t))
+        self.assertNotIn('hunting', s.quiet_reply('Tarin', {'turns': 1, 'lines': [{'text': 'Hi Lia!'}]}))
+
+    def test_the_guide_does_not_call_those_already_on_its_field(self):
+        for names, calls in ((['Lia'], False), ([], True)):
+            s = SocialController('Tarin', ['Lia'], Path(self.dir.name)/'g.json', clock=self.clock, follows=[],
+                                 own_field=lambda: 'moc_fild02')
+            s.party = {'joined': 1, 'online': ['Lia', 'Tarin'], 'members': ['Lia', 'Tarin'], 'leader': 'Lia'}
+            s.sample = self.sample(party_names=names)
+            self.assertTrue(s.guiding())
+            for _ in range(30):
+                self.clock.t += 5
+                s._guide_step(self.clock.t)
+            self.assertEqual(bool(s.proposal), calls)
+
+    def test_a_guide_on_a_pause_calls_nobody(self):
+        life = Life('Tarin', Path(self.dir.name)/'life.json', ['Lia'], clock=self.clock)
+        life.out = {'kind': 'break', 'phase': 'going'}
+        s = SocialController('Tarin', ['Lia'], Path(self.dir.name)/'g.json', clock=self.clock, follows=[],
+                             own_field=lambda: 'moc_fild02', life=life)
+        s.party = {'joined': 1, 'online': ['Lia', 'Tarin'], 'members': ['Lia', 'Tarin'], 'leader': 'Lia'}
+        for _ in range(10):
+            self.clock.t += 5
+            s._guide_step(self.clock.t)
+        self.assertIsNone(s.proposal)
+
 
 if __name__ == '__main__':
     unittest.main()

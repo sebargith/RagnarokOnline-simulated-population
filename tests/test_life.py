@@ -104,7 +104,7 @@ class LifeTest(unittest.TestCase):
         l.heard('Lia', life.LINES['invite'][0], self.clock.t)
         self.clock.t += 100
         l.state['fatigue'] = 1.2
-        self.assertTrue(life.heard('join', self.run_all(l)[0]['say']))
+        self.assertTrue(life.heard('late', self.run_all(l)[0]['say']))
         self.assertEqual(l.out['with'], 'Lia')
 
     def test_a_break_does_not_restart_the_time_until_afk(self):

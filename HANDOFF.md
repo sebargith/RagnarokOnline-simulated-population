@@ -1,5 +1,5 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-23 por Claude (vida cotidiana hecha; recuerdos programados, sin probar en vivo; pausado por el usuario).
+Actualizado: 2026-12-23 por Claude (vida cotidiana, y recuerdos y opiniones, hechos).
 Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. R3–R5 hechos (3 bots); siguiente: escala y jugabilidad (docs/research/SCALE_PLAN.md,
@@ -73,12 +73,10 @@ Revisión de cimientos (2026-12-23, docs/research/FOUNDATIONS_REVIEW-2026-12-23.
 Paso 1 HECHO (2026-12-23): `agent/life.py` (cansancio, compañía, ausencias y metas; carácter fijo por nombre; `life.json` por
 bot) y `bridge/r1/r1_life.pl` (ir, sentarse, volver). Límites y resultados en FOUNDATIONS_REVIEW §11. Para probar deprisa:
 `runtime/shared/r3-fixture.json` con `{"Lia": {"life_speed": 20, "life_stay": 60}}` (borrar después). 
-Paso 2 EN CURSO, PAUSADO por el usuario (2026-12-23; aprobado): `agent/memories.py` (momentos y opiniones por bot, `memories.json`)
-conectado al chat, saludos, invitaciones y modelo. Suite en verde; NUNCA ejecutado con bots. En la primera ejecución cada bot
-reconstruye sus recuerdos de su propio `observer/events.jsonl`. SIGUIENTE: prueba corta con cuatro bots sentados en Prontera
-(un recuerdo contado al de al lado y su respuesta; fixture como arriba, `life_stay` ≥ 110), documentar resultado y cerrar el paso.
-Diseño y límites en FOUNDATIONS_REVIEW §12. Para el paso 3: `agent/social.py` nunca habla ni contesta a personas (regla de R3);
-el usuario debe decidir si se cambia.
+Paso 2 HECHO (2026-12-23): `agent/memories.py` (momentos y opiniones por bot, `memories.json`, reconstruidos de su propio
+`observer/events.jsonl`). Visto en vivo: un recuerdo verdadero contado al de al lado y su respuesta (FOUNDATIONS_REVIEW §12).
+SIGUIENTE: paso 3, chat más humano. Decisión del usuario pendiente: `agent/social.py` nunca habla ni contesta a personas (regla de R3).
+Si m1.py start dice «Process registry exists» tras reiniciar el equipo: `m1.py stop` limpia el registro (comprueba el ejecutable) y luego start.
 El usuario habla en español desde el 2026-12-23; prioridad: que los bots se sientan y vivan como jugadores reales.
 Conocido: parar una tanda a mitad de un trato lo deja `pending` y bloquea los siguientes de ese bot (dos veces con Lia, resuelto a mano).
 Arranque de rAthena: si m1.py stop da TimeoutError, los procesos heredaron Ctrl+C ignorado del shell (arrancar tras
