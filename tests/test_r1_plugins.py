@@ -301,6 +301,38 @@ print join('|', @FakeSender::SENT), "\n";
 """
 
 
+TOWN_CHECK = PARTY_CHECK[:PARTY_CHECK.index("request('{")] + r"""
+my %busy; my @done;
+{ no warnings 'redefine'; *AI::inQueue = sub { $busy{$_[0]} }; *AI::queue = sub { push @done, "queue $_[0]" };
+  *AI::StorageSellBuy_aiClear = sub { push @done, 'clear' }; *Plugins::callHook = sub {}; }
+sub town { request('{"id":"' . $_[0] . '","action":"town"}') }
+town('off');
+%Globals::config = (sellAuto => 1, sellAuto_npc => 'prontera 1 1', lockMap => 'moc_fild02');
+town('map');
+$Globals::config{lockMap} = 'prt_fild08';
+$busy{attack} = 1; town('fight'); %busy = (buyAuto => 1); town('trip'); %busy = ();
+$Globals::char->{dead} = 1; town('dead'); $Globals::char->{dead} = 0;
+town('go');
+print join('|', @done), "\n";
+"""
+
+
+HURT_CHECK = r"""
+BEGIN { package Plugins; our %h; sub register {} sub addHooks { $h{$_->[0]} = $_->[1] for @_; 1 } sub delHooks {}
+        $INC{'Plugins.pm'} = 1; }
+package FakeMobs; sub getByID { $_[1] eq 'MOB' ? {nameID => 1019} : undef }
+package main;
+do $ENV{R1_OBSERVER} or die "load: $@ $!";
+$Globals::accountID = 'ME'; $Globals::monstersList = bless {}, 'FakeMobs';
+$Globals::char = {hp_max => 100, party => {joined => 1, users => {PAL => {name => 'Lia'}}}};
+my $hit = $Plugins::h{packet_attack}; my $skill = $Plugins::h{packet_skilluse};
+$hit->(undef, {sourceID => 'MOB', targetID => 'ME', dmg => $_}) for 29, 30;
+$hit->(undef, {sourceID => 'ME', targetID => 'MOB', dmg => 90});
+$skill->(undef, {sourceID => 'MOB', targetID => 'PAL', damage => 280, skillID => 169});
+$skill->(undef, {sourceID => 'MOB', targetID => 'STRANGER', damage => 280, skillID => 169});
+"""
+
+
 DEAL_CHECK = r"""
 BEGIN { package Plugins; our %h; sub register {} sub addHooks { shift; push @{$h{$_->[0]}}, $_->[1] for @_; 1 } sub delHooks {}
         $INC{'Plugins.pm'} = 1; }
@@ -399,7 +431,8 @@ class Act(unittest.TestCase):
     def run_perl(self, script):
         exe = perl()
         with tempfile.TemporaryDirectory() as temp:
-            env = dict(os.environ, R1_OBSERVER_DIR=temp, R1_ACT=str(ROOT/'bridge/r1/r1_act.pl'))
+            env = dict(os.environ, R1_OBSERVER_DIR=temp, R1_ACT=str(ROOT/'bridge/r1/r1_act.pl'),
+                       R1_OBSERVER=str(ROOT/'bridge/r1/r1_observer.pl'))
             r = subprocess.run([exe, f'-I{OPENKORE/"src"}', f'-I{OPENKORE/"src/deps"}', f'-I{ROOT/"bridge/lib"}',
                                 '-e', script], capture_output=True, text=True, timeout=60, env=env)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
@@ -417,6 +450,18 @@ class Act(unittest.TestCase):
             ('act_failed', 'i', 'invite from another party'), ('act_done', 'j', ''),
             ('act_failed', 'k', 'not in a party')])
         self.assertIs(events[9]['accept'], True)
+
+    def test_a_town_trip_starts_only_from_the_hunt_field_between_fights(self):
+        out, events = self.run_perl(TOWN_CHECK)
+        self.assertEqual(out, 'clear|queue sellAuto')
+        self.assertEqual([(e['id'], e.get('error', '')) for e in events], [
+            ('off', 'no sell trip in the profile'), ('map', 'not on the hunt field'), ('fight', 'busy fighting'),
+            ('trip', 'already on a trip'), ('dead', 'dead'), ('go', '')])
+
+    def test_only_big_hits_by_monsters_on_the_party_are_reported(self):
+        _, events = self.run_perl(HURT_CHECK)
+        self.assertEqual([(e['type'], e['mob'], e['damage'], e['skill'], e['who'], e['hp_max']) for e in events],
+                         [('hurt', 1019, 30, 0, 'me', 100), ('hurt', 1019, 280, 169, 'Lia', 100)])
 
     def test_only_whitelisted_say_with_limits(self):
         exe = perl()

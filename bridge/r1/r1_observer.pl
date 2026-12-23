@@ -14,7 +14,7 @@ use Network;
 use AI ();
 use R1Log;
 
-use constant SAMPLE_S => 5;
+use constant {SAMPLE_S => 5, HURT_SHARE => .3};
 
 R1Log::dir();  # fails at load without the events directory
 my ($last, $hooks) = (0, undef);
@@ -48,7 +48,9 @@ $hooks = Plugins::addHooks(
     ['in_game', sub { event(in_game => {}) }],
     # Own skill uses (R2 combat skills): the server's skill packet for this character,
     # and the server's refusals (cause 1 = not enough SP).
+    ['packet_attack', sub { hurt($_[1], $_[1]{dmg}, 0) }],
     ['packet_skilluse', sub { my $h = $_[1];
+        hurt($h, $h->{damage}, $h->{skillID});
         return unless defined $h->{sourceID} && $accountID && $h->{sourceID} eq $accountID;
         my $player = defined $h->{targetID} && $h->{targetID} ne $accountID && $playersList
             ? $playersList->getByID($h->{targetID}) : undef;
@@ -61,6 +63,19 @@ $hooks = Plugins::addHooks(
         event(skill_fail => {skill_id => 0 + ($h->{skillID} // 0), cause => 0 + ($h->{cause} // 0),
             sp => $char ? 0 + ($char->{sp} // 0) : 0}) }],
 );
+
+# One big hit by a monster on this character or on a party member in view (agent/lessons.py, agent/callouts.py).
+sub hurt {
+    my ($h, $damage, $skill) = @_;
+    my $max = $char && $char->{hp_max} or return;
+    return unless ($damage // 0) >= HURT_SHARE * $max && $accountID && $monstersList
+        && defined $h->{sourceID} && defined $h->{targetID};
+    my $mob = $monstersList->getByID($h->{sourceID}) or return;
+    my $who = $h->{targetID} eq $accountID ? 'me' : member_name($h->{targetID});
+    return unless defined $who;
+    event(hurt => {mob => 0 + ($mob->{nameID} // 0), damage => 0 + $damage, skill => 0 + ($skill // 0),
+        who => $who, hp_max => 0 + $max});
+}
 
 # Other party members online on this map (the server's view of the party).
 sub party_here {

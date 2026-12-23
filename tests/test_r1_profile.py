@@ -186,9 +186,29 @@ class CombatSkills(unittest.TestCase):
 
 
 class Danger(unittest.TestCase):
+    def test_first_death_beside_the_party_is_forgiven_a_second_one_soon_is_not(self):
+        danger = r1.record_death({}, 'prt_fild05', 14, 1.0, team=2)
+        self.assertEqual(r1.active_danger(danger, 14), [])
+        self.assertEqual(r1.active_danger(r1.record_death(danger, 'prt_fild05', 15, 2.0, team=2), 15), ['prt_fild05'])
+        later = r1.record_death(danger, 'prt_fild05', 14 + r1.DANGER_LEVELS, 2.0, team=2)
+        self.assertEqual(r1.active_danger(later, 14 + r1.DANGER_LEVELS), [])      # long ago: forgiven again
+
+    def test_a_learned_monster_is_left_alone_and_the_preferred_field_is_always_checked(self):
+        me = r1.me_of(POLICY['character'], TABLES['equipment'])
+        kinds = r1.classify(TABLES['monsters'], TABLES['summoners'], me, 1)
+        mob = next(k for k, v in kinds.items() if v == 'viable' and not TABLES['monsters'][k]['aggressive'])
+        c = dict(POLICY['character'], wary=[TABLES['monsters'][mob]['name']])
+        wary = r1.classify(TABLES['monsters'], TABLES['summoners'], r1.me_of(c, TABLES['equipment']), 1)
+        self.assertEqual({k for k in kinds if kinds[k] != wary[k]},
+                         {k for k in kinds if TABLES['monsters'][k]['name'] == c['wary'][0] and kinds[k] == 'viable'})
+        every = r1.field_options(POLICY, TABLES, limit=None)
+        self.assertGreater(len(every), r1.OPTIONS_MAX)
+        ids = [o['field_id'] for o in r1.field_options(POLICY, TABLES, prefer=every[-1]['field_id'])]
+        self.assertEqual((len(ids), ids[-1]), (r1.OPTIONS_MAX + 1, every[-1]['field_id']))
+
     def test_death_map_is_avoided_for_a_few_levels(self):
         danger = r1.record_death({}, 'prt_fild05', 14, 1.0)
-        self.assertEqual(danger['prt_fild05'], {'deaths': 1, 'level': 14, 't': 1.0})
+        self.assertEqual(danger['prt_fild05'], {'deaths': 1, 'level': 14, 't': 1.0, 'forgiven': False})
         self.assertEqual(r1.record_death(danger, 'prt_fild05', 15, 2.0)['prt_fild05']['deaths'], 2)
         self.assertEqual(r1.active_danger(danger, 16), ['prt_fild05'])
         self.assertEqual(r1.active_danger(danger, 14 + r1.DANGER_LEVELS), [])

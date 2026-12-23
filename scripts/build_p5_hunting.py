@@ -1,8 +1,7 @@
 """Build config/p5-monsters.json and config/p5-fields.json from pinned public data.
 
 Monsters come from rAthena pre-Renewal mob_db.yml (what a player reads on a
-monster wiki page: level, HP, ATK, DEF, aggressiveness, speed, EXP) and
-mob_skill_db.txt (worst_skill: the cast that can take the most HP at once). Fields come
+monster wiki page: level, HP, ATK, DEF, aggressiveness, speed, EXP). Fields come
 from the field spawn scripts the pre-Renewal server loads, and their walkable
 exits from OpenKore's portals table, with the same filter as
 M1Travel::walk_graph: free, talk-less, permanent map-to-map portals only.
@@ -29,7 +28,6 @@ OPENKORE = ROOT.parent/'vendor/openkore'
 SPAWNS_CONF = 'npc/pre-re/scripts_monsters.conf'
 FIELD_DIR = 'npc/pre-re/mobs/fields/'
 MOB_DB = 'db/pre-re/mob_db.yml'
-SKILL_DB = 'db/pre-re/mob_skill_db.txt'
 PORTALS = 'tables/portals.txt'
 # src/map/mob.hpp e_aegis_monstertype; bits from status.hpp e_mode.
 AI_MODES = {'01': 0x81, '02': 0x83, '03': 0x1089, '04': 0x3885, '05': 0x2085, '06': 0, '07': 0x108B,
@@ -41,66 +39,6 @@ DEFAULT_WALK_SPEED = 150
 SPAWN = re.compile(r'^([a-z0-9_]+),\d+,\d+(?:,\d+,\d+)?\t(monster|boss_monster)\t[^\t]+\t(\d+),(\d+)(?:,(\d+))?')
 RARE_DELAY_MS = 600000  # A respawn delay of ten minutes or more is a rare, placed spawn.
 ENTRY_STEPS = 10
-
-
-# Damage of the skills monsters cast at players, from the pinned rAthena (src/map/skills/*, pre-Renewal branches).
-# Weapon skills: percent of ATK at a level. Hits that multiply the damage are included (KN_PIERCE: 2 on a player).
-# A weapon skill not listed does 100 % or less (status attacks: poison, stun...).
-ELEMENTAL = ('NPC_WATERATTACK', 'NPC_GROUNDATTACK', 'NPC_FIREATTACK', 'NPC_WINDATTACK', 'NPC_POISONATTACK', 'NPC_HOLYATTACK',
-             'NPC_DARKNESSATTACK', 'NPC_TELEKINESISATTACK', 'NPC_UNDEADATTACK', 'NPC_RANDOMATTACK')
-WEAPON = {**{name: lambda lv: 100 * lv for name in ELEMENTAL},
-          'AS_SONICBLOW': lambda lv: 300 + 50 * lv, 'NPC_COMBOATTACK': lambda lv: 100 + 25 * lv,
-          'NPC_PIERCINGATT': lambda lv: 75, 'SM_BASH': lambda lv: 100 + 30 * lv, 'SM_MAGNUM': lambda lv: 100 + 20 * lv,
-          'MC_MAMMONITE': lambda lv: 100 + 50 * lv, 'AC_DOUBLE': lambda lv: 2 * (90 + 10 * lv),
-          'KN_PIERCE': lambda lv: 2 * (100 + 10 * lv), 'KN_SPEARSTAB': lambda lv: 100 + 20 * lv,
-          'KN_BRANDISHSPEAR': lambda lv: 100 + 20 * lv, 'KN_SPEARBOOMERANG': lambda lv: 100 + 50 * lv,
-          'AS_GRIMTOOTH': lambda lv: 100 + 20 * lv, 'AC_CHARGEARROW': lambda lv: 150, 'TF_SPRINKLESAND': lambda lv: 130,
-          'CR_SHIELDCHARGE': lambda lv: 100 + 20 * lv, 'RG_INTIMIDATE': lambda lv: 100 + 30 * lv}
-PIERCING = ('NPC_PIERCINGATT', 'NPC_CRITICALSLASH')  # ignore the target's DEF
-# Magic skills: percent of the maximum MATK at a level, all hits together.
-MAGIC = {**{name: lambda lv: 100 * lv for name in ('MG_FIREBOLT', 'MG_COLDBOLT', 'MG_LIGHTNINGBOLT', 'WZ_EARTHSPIKE',
-                                                   'NPC_ENERGYDRAIN')},
-         **{name: lambda lv: 100 * ((lv + 1) // 2) for name in ('MG_SOULSTRIKE', 'NPC_DARKSTRIKE')},
-         'MG_THUNDERSTORM': lambda lv: 80 * lv, 'MG_FIREBALL': lambda lv: 70 + 10 * lv, 'MG_NAPALMBEAT': lambda lv: 70 + 10 * lv,
-         'MG_FROSTDIVER': lambda lv: 100 + 10 * lv, 'WZ_WATERBALL': lambda lv: 100 + 30 * lv,
-         'WZ_JUPITEL': lambda lv: 100 * (lv + 2), 'WZ_FIREPILLAR': lambda lv: (40 + 20 * lv) * (lv + 2),
-         'NPC_MAGICALATTACK': lambda lv: 100}
-FIGHTING = ('any', 'attack', 'angry', 'chase', 'anytarget')  # states with a player as target
-MIN_SKILL_RATE = 100  # of 10000 per try
-
-
-def mob_skills(text):
-    """Monster id -> [(skill, level, condition, value)] cast at a player, or exploding, while fighting."""
-    out = {}
-    for line in text.splitlines():
-        r = line.split(',')
-        if not line[:1].isdigit() or len(r) < 12 or r[2] not in FIGHTING or int(r[5]) < MIN_SKILL_RATE:
-            continue
-        name = r[1].split('@')[1]
-        if r[9] != 'self' or name in ('NPC_SELFDESTRUCTION', 'SM_MAGNUM'):
-            out.setdefault(int(r[0]), []).append((name, int(r[4]), r[10], r[11]))
-    return out
-
-
-def worst_skill(m, skills):
-    """The skill that can take the most HP at once: its power as 'atk' (times ATK) or 'damage' (HP), or None."""
-    attack, intel = int(m.get('Attack2', 0)), int(m.get('Int', 0))
-    matk, best = intel + (intel // 5) ** 2, None
-    for name, lv, condition, value in skills:
-        if name in MAGIC:
-            row, size = {'damage': matk * MAGIC[name](lv) // 100}, matk * MAGIC[name](lv) / 100
-        elif name == 'NPC_SELFDESTRUCTION':  # its HP when it explodes
-            size = int(m.get('Hp', 1)) * (int(value) if condition == 'myhpltmaxrate' else 100) // 100
-            row = {'damage': size}
-        elif name in WEAPON:
-            row, size = {'atk': WEAPON[name](lv) / 100}, attack * WEAPON[name](lv) / 100
-            if name in PIERCING:
-                row['pierce'] = True
-        else:
-            continue
-        if size > attack and (best is None or size > best[0]):  # a plain hit is already in 'attack'
-            best = size, {'name': name, 'lv': lv, **row}
-    return best and best[1]
 
 
 def mobs(text):
@@ -125,7 +63,7 @@ def mobs(text):
         yield mob
 
 
-def monster(m, skills=()):
+def monster(m):
     mode = AI_MODES[m.get('Ai', '06')]
     for name, bit in MODE_BITS.items():
         if name in m['Modes']:
@@ -137,7 +75,6 @@ def monster(m, skills=()):
             'walk_speed': int(m.get('WalkSpeed', DEFAULT_WALK_SPEED)),
             'attack_delay': int(m.get('AttackDelay', 0)),
             'base_exp': int(m.get('BaseExp', 0)), 'job_exp': int(m.get('JobExp', 0)),
-            'worst_skill': worst_skill(m, skills),
             'size': m.get('Size', 'Small')}  # mob_db default; weapon damage depends on it (size_fix.yml)
 
 
@@ -234,17 +171,16 @@ def commit(path):
 
 def build():
     db = {m['Id']: m for m in mobs((RATHENA/MOB_DB).read_text(encoding='utf-8'))}
-    skills = mob_skills((RATHENA/SKILL_DB).read_text(encoding='utf-8', errors='replace'))
     fields, graph, zones = spawns(), portals(), walk.load()
     used = sorted({mob for f in fields.values() for mob in f})
-    monsters = {str(i): monster(db[i], skills.get(i, ())) for i in used if i in db}
+    monsters = {str(i): monster(db[i]) for i in used if i in db}
     table = {}
     for name, spots in sorted(fields.items()):
         table[name] = {'monsters': [{'id': mob, **spot} for mob, spot in sorted(spots.items()) if str(mob) in monsters],
                        'exits': graph.get(name, []), 'entries': entries(name, graph, zones)}
     source = {'rathena_commit': commit(RATHENA), 'openkore_commit': commit(OPENKORE)}
     note = 'Generated by scripts/build_p5_hunting.py; do not edit by hand.'
-    return ({'version': 1, 'source': {**source, 'mob_db': MOB_DB, 'mob_skill_db': SKILL_DB}, 'note': note, 'monsters': monsters},
+    return ({'version': 1, 'source': {**source, 'mob_db': MOB_DB}, 'note': note, 'monsters': monsters},
             {'version': 1, 'source': {**source, 'spawns': SPAWNS_CONF, 'portals': PORTALS}, 'note': note,
              'fields': table, 'portals': graph})
 

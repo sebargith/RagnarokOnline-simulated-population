@@ -46,6 +46,7 @@ import traceback
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from agent.build_policy import hunt_rule
+from agent.lessons import Lessons
 from scripts import m1, build_r1_profile
 from scripts.sysinfo import process_memory, ram_sample
 from agent.social import write_request
@@ -83,6 +84,7 @@ GEAR_REFIT_S = 120  # at most one gear-only refit per this many seconds
 # A level-up within this long of arriving on a field that is still a validated (not dangerous) option keeps it,
 # without asking the planner: a novice levels every few minutes and moving each time cost 20 % of the time (R5).
 MIN_STAY_S = 1200
+TOGETHER_S = 180  # on the field this long, only members really seen there count as company
 TEAM_HOLD_S, TEAM_REFIT_S = 60, 20  # R5: party strength on the field (team_of); least time between two refits for it
 KEEP_SHARE = .9    # without the planner: keep the current field while it scores at least this share of the best
 SPREAD_SHARE = .95 # else pick among options this close to the best, by identity, so bots spread over maps
@@ -130,7 +132,7 @@ def paths(runtime):
     return {'base': base, 'profile': base/'openkore'/WHO, 'observer': base/'observer',
             'events': base/'observer/events.jsonl', 'summary': base/'summary.json',
             'field': base/'field.json', 'decisions': base/'field-decisions.jsonl', 'danger': base/'danger.json',
-            'effective': base/'policy-effective.json', 'gear': base/'gear-decisions.jsonl'}
+            'effective': base/'policy-effective.json', 'gear': base/'gear-decisions.jsonl', 'lessons': base/'lessons.json'}
 
 
 def load(path, default):
@@ -163,6 +165,18 @@ def applied_policy(runtime, policy_path=None):
     meet = active_meet(runtime)
     field = meet['map'] if meet else load(paths(runtime)['field'], {}).get('field_id')
     return with_field(policy, field) if field else policy
+
+
+def current_field(runtime):
+    """The hunt field this bot is on now: an active test meeting point, else its last decision."""
+    meet = active_meet(runtime)
+    return meet['map'] if meet else load(paths(runtime)['field'], {}).get('field_id')
+
+
+def follows(runtime):
+    """Party members this bot follows, in order (its follow_member rule); [] for one that leads the way."""
+    rules = effective_policy(runtime)['rules']
+    return next((r['do']['follow_member'] for r in rules if 'follow_member' in r['do']), [])
 
 
 def meet_path(runtime):
@@ -245,6 +259,8 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
         policy['character'] = character
     else:
         policy['character'].pop('team', None)  # a session starts alone until the party is seen on the field
+        c = policy['character']
+        c['wary'] = Lessons(p['lessons'], NAME).wary(c['level']['base'], c['hp_max'])
     result = build_r1_profile.translate(policy, build_r1_profile.load_tables(), load(p['danger'], {}), goto,
                                         active_meet(runtime))
     p['base'].mkdir(parents=True, exist_ok=True)
@@ -300,8 +316,9 @@ class FieldChoice:
         for name, h in (history or {}).items():
             row = stored.setdefault(name, {'kills': 0, 'hunt_s': 0})
             row['kills'] += h['kills']; row['hunt_s'] += h['hunt_s']
+        prefer = self.prefer() if self.prefer else None
         options = build_r1_profile.field_options(policy, build_r1_profile.load_tables(), load(p['danger'], {}),
-                                                 current, stored)
+                                                 current, stored, prefer=prefer)
         if not options:
             raise ValueError('no validated field option')
         keep = current if any(o['current'] for o in options) else None
@@ -330,7 +347,8 @@ class FieldChoice:
             return None
         self.pending = None
         ids = [o['field_id'] for o in q['options']]
-        prefer = self.prefer() if self.prefer else None
+        # Left alone where it is too dangerous without the party: nothing to keep.
+        prefer = self.prefer() if self.prefer and q['why'] != 'party_left' else None
         if prefer in ids:
             field, decision, reason = prefer, 'party_plan', 'kept the field agreed with the party'
         elif q.get('stay'):
@@ -638,17 +656,19 @@ def test_fixture(runtime, name):
     return data.get(name) or None
 
 
-def own_field_ids(runtime, sample, policy_path=None):
-    """This bot's own validated hunt fields for its observed facts (R4: a proposed field must be one of them)."""
+def own_field_ids(runtime, sample, team=0, policy_path=None):
+    """This bot's own validated hunt fields for its observed facts and with team members beside it (R4: a proposed
+    field must be one of them)."""
     facts = facts_of(sample) if sample else None
     if not facts:
         return []
     p = paths(runtime)
     policy = effective_policy(runtime, policy_path)
-    policy['character'] = facts
+    wary = Lessons(p['lessons'], NAME).wary(facts['level']['base'], facts['hp_max'])
+    policy['character'] = {**facts, 'team': team, 'wary': wary}
     field = load(p['field'], {})
     options = build_r1_profile.field_options(policy, build_r1_profile.load_tables(), load(p['danger'], {}),
-                                             field.get('field_id'), field.get('history', {}))
+                                             field.get('field_id'), field.get('history', {}), limit=None)
     return [o['field_id'] for o in options]
 
 
@@ -694,7 +714,8 @@ def social_controller(runtime, chat=True):
                             ledger=DealLedger(base/'deals.sqlite', NAME),
                             server_count=lambda item: server_count(runtime, NAME, item),
                             fixture=test_fixture(runtime, NAME),
-                            field_ids=lambda sample: own_field_ids(runtime, sample))
+                            field_ids=lambda sample, team=0: own_field_ids(runtime, sample, team),
+                            follows=follows(runtime), own_field=lambda: current_field(runtime))
 
 
 class EventTail:
@@ -921,6 +942,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     # that reports learned skills) regenerates the profile on the same field.
     skills_loaded = build_r1_profile.skill_handles(effective_policy(runtime, policy_path))
     team_loaded, team_refit_t, team_gone = 0, 0, False  # R5: party members the loaded profile counts on
+    lessons, lessons_seen = Lessons(p['lessons'], NAME), 0
+    wary_loaded, arrived = (load(p['effective'], None) or policy)['character'].get('wary', []), None
     tail, gpu_last, gpu_t = EventTail(p['events'], started, EVENTS_WINDOW_S), None, -GPU_EVERY_S
     gpu_busy_s, gpu_busy_since = 0.0, None  # time over GPU_MAX: the chat model is off meanwhile
     social, social_seen, social_log = social_controller(runtime), 0, []
@@ -978,10 +1001,14 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
             for d in died:
                 # A death marks its map as dangerous and asks for a new field decision.
                 level = (d.get('level') or {}).get('base') or refit_level
+                team = max(d.get('party_here', 0), team_of([e for e in events if e['type'] == 'sample'], d['t']))
                 m1.write(p['danger'], json.dumps(build_r1_profile.record_death(load(p['danger'], {}), d.get('map'),
-                                                                               level, d['t']), indent=1))
+                                                                               level, d['t'], team), indent=1))
             died_since_choice = died_since_choice or bool(died)
             deaths_seen = tail.total
+            for e in tail.after(lessons_seen):
+                lessons.note(e)
+            lessons_seen = tail.total
             why = 'death' if died_since_choice else 'party_left' if team_gone else None
             if samples:
                 s = samples[-1]
@@ -1003,8 +1030,15 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 if base > refit_level:
                     why = why or 'level_up'
                 facts, team = facts_of(s), team_of(samples, time.time())
+                # On the way (or just arrived) the party that shares this field counts as if it were already there.
+                arrived = (arrived or time.time()) if s['map'] == current_field(runtime) else None
+                if social and (arrived is None or time.time() - arrived < TOGETHER_S):
+                    team = max(team, social.together())
                 if facts and team:
                     facts['team'] = team
+                wary = lessons.wary()
+                if facts:
+                    facts['wary'] = wary
                 if why and facts and not pending and not choice.pending and not approach:
                     refit_level = max(refit_level, base)
                     policy = effective_policy(runtime, policy_path)
@@ -1051,17 +1085,6 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                             result = None
                         if result:
                             request_reload(f'skills-{base}-{len(learned)}', 'skills', result, skills=learned)
-                if (facts and team != team_loaded and time.time() - team_refit_t > TEAM_REFIT_S and not pending
-                        and not choice.pending and not approach):
-                    # R5: members joined or left this field: the monsters worth fighting change with them.
-                    before, team_loaded, team_refit_t = team_loaded, team, time.time()
-                    try:
-                        result = prepare(runtime, policy_path, facts)
-                    except ValueError as e:
-                        refit_log.append({'t': time.time(), 'trigger': 'team', 'team': team, 'error': str(e)})
-                        result, team_gone = None, team < before  # too dangerous without them: choose another field
-                    if result:
-                        request_reload(f'team-{base}-{team}', 'team', result, team=team)
                 if social and facts and not pending and not choice.pending and not approach:
                     plan = social.take_plan()
                     if plan:
@@ -1073,7 +1096,22 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                             refit_log.append({'t': time.time(), 'trigger': 'party_plan', 'error': str(e)})
                             result = None
                         if result:
+                            team_loaded, wary_loaded, team_refit_t = team, wary, time.time()  # already in this profile
                             request_reload(f'plan-{base}', 'party_plan', result, field=plan['field'], agreed_with=plan['with'])
+                if (facts and (team != team_loaded or wary != wary_loaded) and time.time() - team_refit_t > TEAM_REFIT_S and not pending
+                        and not choice.pending and not approach):
+                    # R5: members joined or left this field, or a lesson was learned or outgrown: the monsters
+                    # worth fighting change.
+                    trigger = 'team' if team != team_loaded else 'lesson'
+                    scared = set(wary) - set(wary_loaded)
+                    before, team_loaded, wary_loaded, team_refit_t = team_loaded, team, wary, time.time()
+                    try:
+                        result = prepare(runtime, policy_path, facts)
+                    except ValueError as e:
+                        refit_log.append({'t': time.time(), 'trigger': trigger, 'team': team, 'wary': wary, 'error': str(e)})
+                        result, team_gone = None, team < before or bool(scared)  # too dangerous without them: choose another field
+                    if result:
+                        request_reload(f'{trigger}-{base}-{team}', trigger, result, team=team, wary=wary)
                 meet_now = meet_key(active_meet(runtime))
                 if meet_now != meet_seen and facts and not pending and not choice.pending and not approach:
                     # R3 tests: the shared meeting point changed (box -> whole field, or cleared).

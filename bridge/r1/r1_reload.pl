@@ -37,7 +37,10 @@ sub tick {
     unlink $taken;
     $id =~ s/\s+//g;
     return unless length $id;  # never answer a request without its id
+    my $before = $config{lockMap} // '';
     my $ok = eval { Misc::parseReload(FILES); 1 };
+    # A walk to the old field would first be finished (seen: two minutes through town); the next one is planned now.
+    AI::clear(qw(move route mapRoute)) if ($config{lockMap} // '') ne $before;
     R1Log::event(reloaded => {id => $id, ok => $ok ? 1 : 0, error => $ok ? '' : "$@",
         lockMap => $config{lockMap} // '', sell_weight => 0 + ($config{itemsMaxWeight_sellOrStore} // 0)});
 }

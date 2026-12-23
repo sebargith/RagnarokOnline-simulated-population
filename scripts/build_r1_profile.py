@@ -104,6 +104,7 @@ def me_of(character, equipment):
     me = hunting.profile(snap, equipment)
     # R5: each party member hunting on the same field (observed) adds half a fighter, so fights are shorter.
     me['atk'] = int(me['atk'] * (1 + TEAM_SHARE * min(character.get('team', 0), TEAM_MAX)))
+    me['wary'] = character.get('wary', ())  # monsters it has learned to leave alone (agent/lessons.py)
     return me
 
 
@@ -136,14 +137,16 @@ def hostile(field, monsters, kinds):
 
 
 def active_danger(danger, level):
-    """Maps where the character died less than DANGER_LEVELS base levels ago."""
-    return sorted(m for m, d in (danger or {}).items() if level < d['level'] + DANGER_LEVELS)
+    """Maps where the character died less than DANGER_LEVELS base levels ago (see record_death)."""
+    return sorted(m for m, d in (danger or {}).items() if level < d['level'] + DANGER_LEVELS and not d.get('forgiven'))
 
 
-def record_death(danger, name, level, t):
-    """danger.json update for one observed death: count, level and time of the last one."""
+def record_death(danger, name, level, t, team=0):
+    """danger.json update for one observed death: count, level and time of the last one. The first death there with
+    party members around is forgiven: the bot goes back to them; a second one within DANGER_LEVELS is not."""
     entry = dict(danger.get(name, {'deaths': 0}))
-    entry.update(deaths=entry['deaths'] + 1, level=level, t=t)
+    again = bool(entry['deaths']) and level < entry['level'] + DANGER_LEVELS
+    entry.update(deaths=entry['deaths'] + 1, level=level, t=t, forgiven=bool(team and not again))
     return {**danger, name: entry}
 
 
@@ -391,11 +394,11 @@ def map_hops(portals, start, blocked, warps=None):
     return out
 
 
-def field_options(policy, tables, danger=None, current=None, history=None):
+def field_options(policy, tables, danger=None, current=None, history=None, limit=OPTIONS_MAX, prefer=None):
     """Validated hunt fields for the planner: within MAX_HOPS map hops of the supply
     town over portals that avoid hostile and dangerous maps, not hostile, no recent
     own death, viable common monsters and no aggressive common monster it cannot
-    beat. Best OPTIONS_MAX by score, plus the current field when it still passes.
+    beat. Best `limit` (None: all) by score, plus the current and the preferred field when they still pass.
     Reachability on foot inside each map is OpenKore's (portalsLOS)."""
     monsters, fields = tables['monsters'], tables['fields']['fields']
     me = me_of(policy['character'], tables['equipment'])
@@ -419,8 +422,8 @@ def field_options(policy, tables, danger=None, current=None, history=None):
                     'history': {'kills': own.get('kills', 0), 'minutes': round(own.get('hunt_s', 0) / 60, 1),
                                 'deaths': (danger or {}).get(name, {}).get('deaths', 0)}})
     out.sort(key=lambda o: (-o['score'], o['field_id']))
-    best = out[:OPTIONS_MAX]
-    best += [o for o in out[OPTIONS_MAX:] if o['current']]
+    best = out[:limit]
+    best += [o for o in out[len(best):] if o['current'] or o['field_id'] == prefer]
     return best
 
 

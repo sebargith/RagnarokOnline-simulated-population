@@ -59,7 +59,7 @@ import time
 import zlib
 from pathlib import Path
 
-from agent.callouts import Callouts, is_callout
+from agent.callouts import Callouts, PATTERNS, heard_town, is_callout
 from agent.conversation import TEXT_MAX
 
 GREETING = 'Hi {name}!'
@@ -124,8 +124,17 @@ PLAN_OFFLINE_S = 10 * 60
 PROPOSE = "I'm moving to {field}. Hunt there with me?"
 AGREE = 'Sure, see you at {field}.'
 STAY = "I'll stay where I am for now."
-PROPOSE_RE = re.compile(r"^I'm moving to ([a-z0-9_]{3,16})\. Hunt there with me\?$")
+HERE = "I'm hunting at {field}. Come join me there?"
+PROPOSE_RE = re.compile(r"^I'm (?:moving to|hunting at) ([a-z0-9_]{3,16})\. (?:Hunt there with me|Come join me there)\?$")
 AGREE_RE = re.compile(r'^Sure, see you at ([a-z0-9_]{3,16})\.$')
+
+
+# The party moves as one (R5): the guide is the member whose follow rule names nobody, or the first of them online.
+GUIDE_HEARD_S = 90    # a follower still logging in or dead answers the guide within this
+COMPANY_S = 20        # a member who just came online is told the field after this, once it can answer
+TOWN_HEARD_S = 40     # to finish the current fight before joining a trip
+TOWN_GAP_S = 300      # after an own trip, none is joined for this long
+TOWN_WEIGHT = .20     # joining a member other than the guide only pays with this much to sell
 
 
 def npc_prices(path=Path(__file__).resolve().parent.parent/'config/p5-loot.json'):
@@ -159,7 +168,8 @@ class SocialController:
     AUDIENCE_ONLY = True  # False: the model drafts every reply, read or not (R3-R5 behaviour, demos and old tests)
 
     def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None, observed=None,
-                 ledger=None, server_count=None, fixture=None, field_ids=None):
+                 ledger=None, server_count=None, fixture=None, field_ids=None,
+                 follows=None, own_field=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
         self.observed = observed  # () -> the user is watching this bot now (agent/observed.py)
         self.gpu_busy = False  # the GPU is over the shared limit: no model drafts meanwhile (supervisor sets it)
@@ -167,6 +177,9 @@ class SocialController:
         self.fixture = fixture or {}  # declared test adjustments (r3_pair), never game facts
         self.ledger, self.server_count = ledger, server_count  # deals: own journal and own saved-count reader
         self.field_ids = field_ids  # sample -> own validated field options (ids), for shared plans
+        self.follows, self.own_field = follows, own_field or (lambda: None)  # names; () -> current hunt field
+        self.company, self.told = {}, set()  # as guide: member -> online since; members told the current field
+        self.town, self.trip_t, self.trip_shared = None, None, False  # trip to join; last own supply sample
         self.peers = {p for p in peers if p != me}
         self.ignore = set(ignore)
         self.path = Path(state_path)
@@ -320,7 +333,69 @@ class SocialController:
         out, self.plan_apply = self.plan_apply, None
         return out
 
+    def guide(self):
+        """The online member whose field and town trips this bot shares, or None: it decides itself."""
+        return next((n for n in self.follows or () if n not in self.ignore and self._party_peer(n)), None)
+
+    def guiding(self):
+        return self.follows is not None and not self.guide() and bool(self._battle_party())
+
+    def together(self):
+        """Members expected beside this bot on its field, seen there or still on the way."""
+        with_guide = self.plan and self.plan['with'] == self.guide()
+        return len(self._battle_party()) if self.guiding() or with_guide else 0
+
+    def _guide_step(self, now):
+        """As guide: tell the members who came online where the hunt is."""
+        if not self.guiding():
+            self.company, self.told = {}, set()
+            return
+        party = self._battle_party()
+        self.company = {n: self.company.get(n, now) for n in party}
+        self.told &= party
+        field = self.own_field()
+        new = party - self.told  # said once for those who come online close together
+        if field and not self.proposal and new and now - max(self.company[n] for n in new) >= COMPANY_S:
+            self.proposal = {'field': field, 'move': False, 't': now, 'said': False, 'here': True}
+
+    def _hear_guide(self, now):
+        """Answer a field announced by another member: follow the guide wherever this bot can hunt at all."""
+        h, guide = self.heard_plan, self.guide()
+        if now - h['t'] > GUIDE_HEARD_S or (guide and h['peer'] != guide):
+            self.heard_plan = None
+            return None
+        if not self._stocked() or self.sample.get('dead'):
+            return None
+        self.heard_plan = None
+        if not guide:
+            return self._party_say('stay', h['peer'], STAY, now, h) if self._party_peer(h['peer']) else None
+        if h['field'] in (self.own_field(), self.plan and self.plan['with'] == guide and self.plan['field']):
+            # already hunting there, or on the way: nothing to say
+            self.plan = {'field': h['field'], 'with': guide, 't': now, 'offline': None}
+            return None
+        ids = self.field_ids(self.sample, len(self._battle_party())) if self.field_ids else ()
+        if h['field'] in ids:
+            return self._party_say('agree', guide, AGREE.format(field=h['field']), now, h)
+        return self._party_say('stay', guide, STAY, now, h)
+
+    def _town_step(self, now):
+        """Go to town with the guide, or with another member when this bot has something to do there."""
+        h, s = self.town, self.sample or {}
+        if not h or now < h['at']:
+            return None
+        self.town = None
+        field = self.own_field()
+        worth = h['peer'] == self.guide() or s.get('weight', 0) >= TOWN_WEIGHT * (s.get('weight_max') or 1e9) \
+            or self.have(601) == 0
+        if now - h['t'] > TOWN_HEARD_S or not worth or s.get('dead') or s.get('map') != field or not self._stocked() \
+                or (self.trip_t is not None and now - self.trip_t < TOWN_GAP_S):
+            return None
+        request = {'id': f'town-{int(now * 1000) % 10**9}', 'action': 'town'}
+        self.inflight = {'id': request['id'], 'sent': now, 'peer': h['peer'], 'kind': 'town', 'text': '', 'about': h}
+        return request
+
     def _plan_step(self, now, blocked):
+        self._guide_step(now)
         p = self.plan
         if p:
             if not self.in_party(p['with']):
@@ -331,7 +406,11 @@ class SocialController:
                 p['offline'] = now
             elif now - p['offline'] > PLAN_OFFLINE_S:
                 self.plan = None
-        if self.heard_plan:
+        if self.heard_plan and self.follows is not None:
+            answer = self._hear_guide(now)
+            if answer:
+                return answer
+        elif self.heard_plan:
             h, self.heard_plan = self.heard_plan, None
             if now - h['t'] <= 30 and self._party_peer(h['peer']) and self._stocked():
                 ids = set(self.field_ids(self.sample) or ()) if self.field_ids else set()
@@ -342,10 +421,10 @@ class SocialController:
         if q and now - q['t'] > (120 if q['said'] else 600):
             self.proposal = q = None  # no answer, or no party member to tell: the move (if own) stands, alone
         if q and not q['said'] and self._stocked() and self._fit() \
-                and (self.proposed is None or now - self.proposed >= PLAN_COOLDOWN_S):
+                and (self.guiding() or self.proposed is None or now - self.proposed >= PLAN_COOLDOWN_S):
             peer = next((n for n in sorted(self.peers) if n not in self.ignore and self._party_peer(n)), None)
             if peer:
-                return self._party_say('propose', peer, PROPOSE.format(field=q['field']), now, q)
+                return self._party_say('propose', peer, (HERE if q.get('here') else PROPOSE).format(field=q['field']), now, q)
         return None
 
     def leader(self):
@@ -517,6 +596,9 @@ class SocialController:
         plan = self._plan_step(now, blocked)
         if plan:
             return plan
+        trip = self._town_step(now)
+        if trip:
+            return trip
         if self.offer:
             o, self.offer = self.offer, None
             a = self.ask
@@ -615,7 +697,8 @@ class SocialController:
                     self.present.pop(name, None)
             elif kind in ('map', 'disconnected', 'in_game'):
                 self.present.clear()
-            elif kind == 'died' and self.plan and e.get('map') == self.plan['field']:
+            elif kind == 'died' and self.plan and e.get('map') == self.plan['field'] \
+                    and self.plan['with'] != self.guide():  # with the guide it goes back, unless the map is refused
                 self.plan = None  # the map is now dangerous for this bot: decide alone again
             elif kind == 'party_state':
                 self.party = e
@@ -639,7 +722,13 @@ class SocialController:
                         c['due'] = e['t']
             elif self.inflight and kind in ('act_done', 'act_failed') and e.get('id') == self.inflight['id']:
                 f, self.inflight = self.inflight, None
-                if f['kind'] == 'callout':
+                if f['kind'] == 'town':
+                    if kind == 'act_done':
+                        self.callouts.join(f['peer'], now)
+                        self.trip_shared = True
+                    elif 'busy' in str(e.get('error', '')) or 'rate limit: too soon' in str(e.get('error', '')):
+                        self.town = {**f['about'], 'at': now + 3}  # after this fight
+                elif f['kind'] == 'callout':
                     if kind == 'act_done':
                         self.callouts.sent(*f['about'], now)
                 elif f['kind'] in ('deal_give', 'deal_expect'):
@@ -655,6 +744,8 @@ class SocialController:
                                          'at': e['t'] + GIVE_DELAY_S}
                         elif f['kind'] == 'propose':
                             self.proposed = e['t']
+                            if self.guiding():  # an announcement: nobody's answer changes it
+                                self.proposal, self.told = None, {n for n, t in self.company.items() if now - t >= COMPANY_S}
                             if self.proposal:
                                 self.proposal['said'], self.proposal['t'] = True, e['t']
                         elif f['kind'] == 'agree':  # the plan is agreed: the supervisor applies the field
@@ -791,10 +882,13 @@ class SocialController:
             elif was.get('dead') and not e.get('dead'):
                 self.topic = {'text': REVIVED, 't': e['t']}
             elif was.get('supply_map') and not supply and e.get('map') != was['supply_map']:
-                self.topic = {'text': RESTOCKED, 't': e['t']}
+                if not self.trip_shared:  # those who came along know
+                    self.topic = {'text': RESTOCKED, 't': e['t']}
+                self.trip_shared = False
         if not supply and was.get('supply_map') and e.get('map') != was['supply_map']:
             was.pop('supply_map')
         if supply:
+            self.trip_t = e['t']
             was['supply_map'] = e.get('map')
         was.update(base=base or was.get('base'), dead=e.get('dead'))
 
@@ -852,6 +946,10 @@ class SocialController:
         m = DECLINE_RE.match(text)
         if m and self.ask and self.ask['peer'] == peer and m.group(1) == STOCK[self.ask['item']][0]:
             self.ask = None
+        if heard_town(text):  # not everyone turns around in the same second
+            self.town = {'peer': peer, 't': e['t'], 'at': e['t'] + 1 + zlib.crc32(self.me.encode()) % 5}
+        if any(m.group(1) == self.me for p in PATTERNS['join'] if (m := p.match(text))):
+            self.trip_shared = True
         m = PROPOSE_RE.match(text)
         if m:
             self.heard_plan = {'peer': peer, 'field': m.group(1), 't': e['t']}

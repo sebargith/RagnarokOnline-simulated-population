@@ -243,14 +243,26 @@ automática de flechas y el generador de personajes con semilla.
 - **Límites:** la correa no está probada con Nilo (pasó la tercera tanda reponiendo alas); la evaluación no conoce las
   habilidades de los monstruos; los kills suman participaciones, no monstruos distintos.
 
-**Habilidades peligrosas de los monstruos (2026-12-22).**
-- `worst_skill` en config/p5-monsters.json: el lanzamiento que más HP puede quitar, calculado de mob_skill_db.txt y de las
-  fórmulas pre-Renewal del rAthena fijado (scripts/build_p5_hunting.py). Un monstruo cuyo peor golpe pase del 60 % del HP
-  máximo se rechaza (`deadly_skill`, agent/hunting.py), solo o en grupo; si ataca primero, el bot se defiende.
-- Peco Peco (Sonic Blow 5, 550 %): hasta 308 de los 350 HP de Tarin; el golpe real que lo mató fue de 280.
-- Con los cinco bots actuales solo cambia el Peco Peco para Tarin y Nilo en grupo: moc_fild02 deja de ser una opción suya.
-- **En vivo (moc_fild02, ~100 s):** 12, 13 y 9 Peco Peco a la vista de Nilo, Bram y Lia, ninguno atacado; 0 muertes.
-- **Límites:** no cuenta estados (aturdir, dormir), varios monstruos a la vez ni la frecuencia del golpe. La correa sigue sin
-  probarse con Nilo: Tarin se fue a la ciudad en las dos tandas.
+**Aprender de los golpes (2026-12-22; sustituye a la tabla de habilidades peligrosas, `1f2f879`).**
+- Decisión del usuario: una población creíble descubre, se equivoca y aprende. La tabla que rechazaba de antemano al Peco
+  Peco se ha quitado. Nadie sabe nada al empezar; no hay modelo ni consulta de habilidades.
+- `agent/lessons.py` (`lessons.json` por bot): un golpe ≥ 50 % del HP máximo es un susto. Puntos: propio 1, muerte por ese
+  golpe +1, visto en un compañero 0,5, su muerte +0,5, contado por el chat 0,5. Cada bot tiene su aguante fijo (0,5 a 2:
+  Lia 0,71, Tarin 1,44, Nilo 1,56, Bram 1,99); al alcanzarlo deja de buscar ese monstruo, aunque se defiende.
+- Vuelve a intentarlo tres niveles después o cuando el golpe ya no es la mitad de su HP; entonces basta otro susto.
+- Quien recibe el golpe avisa al grupo («Peco Peco hits hard, 288 in one blow!»).
+- La primera muerte en un mapa con compañeros al lado se perdona y el bot vuelve con ellos; la segunda en tres niveles no.
 
-**Falta del Resultado 5:** elección de campo como grupo, memoria episódica, respuestas con personalidad sin modelo y ocupación de mapas.
+**El grupo comparte campo y viajes (2026-12-22).**
+- Guía: quien no sigue a nadie (Tarin); si no está, el siguiente de la lista `follow_member`. Anuncia el campo a quien se
+  conecta y en cada mudanza; los demás lo validan con la fuerza del grupo entero y van, o dicen que se quedan.
+- Quien sale a la ciudad lo dice. Con el guía van todos; con otro, solo quien tenga ≥ 20 % de peso o ninguna ala de mosca.
+  Tras un viaje propio no se une a otro en 5 min. Acción nueva `town` de r1_act (inicia el sellAuto nativo).
+- r1_reload olvida la ruta en curso si cambia el campo: antes terminaban de caminar al campo viejo (~2 min).
+- **En vivo:** Tarin anunció moc_fild02 una vez y los tres aceptaron y llegaron. Nilo atacó Peco Pecos, recibió 288 de 373 HP,
+  avisó, y los cuatro guardaron la lección. Al salir Tarin (viaje iniciado a mano) los otros tres se unieron en 13 s. 0 muertes.
+- **Límites:** nadie llegó a su aguante en vivo, así que evitar un monstruo por experiencia solo está probado en la suite;
+  la mudanza acordada va ahora antes que el refit de equipo, también solo en la suite. Los viajes son a pie, varios minutos.
+  La correa sigue sin probarse con Nilo.
+
+**Falta del Resultado 5:** memoria episódica, respuestas con personalidad sin modelo y ocupación de mapas.

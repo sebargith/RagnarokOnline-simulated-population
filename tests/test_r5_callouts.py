@@ -90,7 +90,7 @@ class Rules(unittest.TestCase):
     def test_every_line_is_recognised_and_chat_is_not(self):
         for kind, (_, lines) in LINES.items():
             for line in lines:
-                text = line.format(who='Bram' if kind != 'apples' else '3')
+                text = line.format(who='Bram' if kind != 'apples' else '3', n=280)
                 self.assertTrue(is_callout(text) and trade_line(text), text)
         for text in ('Hi Bram!', 'I healed Bram a lot today.', 'How is the hunt?', 'Thanks for the apples, Bram!'):
             self.assertFalse(is_callout(text), text)

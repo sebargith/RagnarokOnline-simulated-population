@@ -65,8 +65,11 @@ el 2026-12-22 (allow de packet_conf ya cargado).
 Resultado 4 HECHO y 5 EN CURSO (2026-12-22; EXTERNAL_REVIEW §8): `scripts/fleet.py run --runtime ../runtime [--bots a,b]`
 (y `stop`); Lia cura y bendice al grupo (`party_skill`) y sigue a un compañero en su campo (`follow_member`, r1_follow).
 Combate en equipo HECHO (2026-12-22): roles, Provoke, correa de seguimiento, fuerza del grupo y avisos (agent/callouts.py);
-curas y Provoke vistos en caza normal en moc_fild02. FALTA: correa sin probar con Nilo; cada bot elige campo por su cuenta. Editar party_id exige reiniciar el char-server.
-Habilidades peligrosas HECHO (2026-12-22): `worst_skill` y `deadly_skill` (>60 % del HP de un golpe); el Peco Peco se rechaza.
+curas y Provoke vistos en caza normal en moc_fild02. FALTA: correa sin probar con Nilo. Editar party_id exige reiniciar el char-server.
+Aprender de los golpes HECHO (2026-12-22): sin tabla previa; `agent/lessons.py` y avisos en el chat (decisión del usuario: que se
+equivoquen y aprendan). Campo y viajes a la ciudad compartidos HECHO: el guía es Tarin (EXTERNAL_REVIEW §8, con sus límites).
+Siguiente: hablar de lo vivido juntos (memoria episódica).
+Conocido: parar una tanda a mitad de un trato lo deja `pending` y bloquea los siguientes de ese bot (dos veces con Lia, resuelto a mano).
 Arranque de rAthena: si m1.py stop da TimeoutError, los procesos heredaron Ctrl+C ignorado del shell (arrancar tras
 SetConsoleCtrlHandler(None, False)).
 Grupos en la BD (2026-12-22): «Bram group» (Bram, Lia, Tarin y Nilo). Los registros de tratos de los tres están cerrados (la entrega rechazada de Tarin, `resolved` con nota).

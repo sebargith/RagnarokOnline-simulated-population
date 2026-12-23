@@ -22,7 +22,6 @@ PLAYER_DELAY_MS = 1500  # Conservative novice attack interval; ASPD is not obser
 LEVEL_MARGIN = 5
 MAX_LOSS = .50          # Estimated HP lost per kill, as a share of max HP.
 MAX_AGGRESSIVE_LOSS = .25
-MAX_BURST = .60         # HP one skill cast can take at most, as a share of max HP: rest starts at 45% HP.
 MAX_HITS = 12           # Longer fights are not worth it at this level.
 RECENT_DEATH_S = 3600
 MAX_OPTIONS = 6
@@ -64,18 +63,6 @@ def profile(snap, equipment):
             'def': min(defense, 99), 'soft_def': stats['vit'] // 2}
 
 
-def burst(mob, me):
-    """Most HP one cast of the monster's worst skill can take, as a share of max HP (public tables, no hidden state)."""
-    skill = mob.get('worst_skill')
-    if not skill:
-        return 0
-    if 'damage' in skill:  # magic or explosion: no DEF, and magic defense is not observed
-        taken = skill['damage']
-    else:
-        taken = mob['attack'][1] * skill['atk'] * (1 if skill.get('pierce') else (100 - me['def']) / 100) - me['soft_def']
-    return round(max(taken, 1) / me['hp_max'], 2)
-
-
 def assess(mob, me):
     """Estimated hits to kill and HP lost doing it; viable or the first reason it is not."""
     hit = max(1, int(me['atk'] * (100 - min(mob['defense'], 99)) / 100))
@@ -85,14 +72,13 @@ def assess(mob, me):
         per_hit = max(1, sum(mob['attack']) / 2 * (100 - me['def']) / 100 - me['soft_def'])
         taken = hits * PLAYER_DELAY_MS / max(mob['attack_delay'], 500) * per_hit
     loss = round(taken / me['hp_max'], 2)
-    worst = burst(mob, me)
     why = ('boss' if mob['boss'] else
+           'bad_experience' if mob['name'] in me.get('wary', ()) else  # agent/lessons.py
            'level_too_high' if mob['level'] > me['level'] + LEVEL_MARGIN else
            'fight_too_long' if hits > MAX_HITS else
            'too_much_damage' if loss > MAX_LOSS else
-           'deadly_skill' if worst > MAX_BURST else
            'aggressive_and_risky' if mob['aggressive'] and loss > MAX_AGGRESSIVE_LOSS else None)
-    return {'hits': hits, 'loss': loss, 'burst': worst, 'viable': why is None, 'why': why}
+    return {'hits': hits, 'loss': loss, 'viable': why is None, 'why': why}
 
 
 def learned_too_strong(record):

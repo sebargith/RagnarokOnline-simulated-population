@@ -198,6 +198,15 @@ class Watch(unittest.TestCase):
             w.watch(run_r1.TEAM_HOLD_S * 3)
         self.assertEqual(w.started[:1], ['party_left'])
 
+    def test_a_hard_lesson_is_kept_and_changes_the_profile_once(self):
+        w = World(self)
+        hurt = lambda t: {'t': t, 'type': 'hurt', 'mob': 1019, 'damage': 280, 'skill': 169, 'who': 'me', 'hp_max': 100}
+        w.script[2] = [hurt, lambda t: {'t': t + 1, 'type': 'died', 'map': 'other', 'level': {'base': 12}}, lambda t: sample(t)]
+        out = w.watch(120)
+        lesson = [r for r in out['refit_requests'] if r.get('trigger') == 'lesson']
+        self.assertEqual([r['wary'] for r in lesson], [['Peco Peco']])
+        self.assertEqual(json.loads(w.p['lessons'].read_text(encoding='utf-8'))['Peco Peco']['hit'], 280)
+
     def test_gear_refit_is_requested_once_for_the_same_plan(self):
         w = World(self)
         w.gear = 1116  # the plan keeps wanting the same purchase
@@ -331,6 +340,7 @@ class Social(unittest.TestCase):
 
         class Fake:
             plan_field = take_plan = staticmethod(lambda: None)
+            together = staticmethod(lambda: 0)
 
             def step(self, events):
                 calls.append(len(events))
@@ -351,6 +361,7 @@ class SharedPlan(unittest.TestCase):
 
         class Fake:
             plan_field = staticmethod(lambda: None)
+            together = staticmethod(lambda: 0)
             step = staticmethod(lambda events: None)
             take_plan = staticmethod(lambda: plans.pop() if plans else None)
         with mock.patch.object(run_r1, 'social_controller', lambda rt: Fake()):
