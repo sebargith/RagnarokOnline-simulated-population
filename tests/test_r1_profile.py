@@ -238,7 +238,7 @@ class FieldOptions(unittest.TestCase):
         best = [o['score'] for o in opts[:r1.OPTIONS_MAX]]
         self.assertEqual(best, sorted(best, reverse=True))
         from agent.field_planner import field_prompt_option
-        field_prompt_option(opts[0])  # what the planner sees
+        self.assertGreater(field_prompt_option(opts[0])['job_exp_per_hit'], 0)
 
 
 class Goto(unittest.TestCase):

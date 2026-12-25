@@ -18,6 +18,8 @@ def field_prompt_option(option):
     """What the planner sees of an option: public monster facts and own history,
     compacted to fit the planner prompt budget (empty facts are left out)."""
     out = {k: option[k] for k in OPTION_FACTS if option[k] not in ([], None, False)}
+    if 'job_exp_per_hit' in option:
+        out['job_exp_per_hit'] = option['job_exp_per_hit']
     out['targets'] = [f"{m['name']} lv{m['level']} {round(m['share']*100)}% exp{m['base_exp']} "
                       f"hits{m['hits']} hp_loss{m['hp_loss']}" + (' aggressive' if m['aggressive'] else '')
                       for m in option['monsters'] if m['viable']]
@@ -60,7 +62,8 @@ class FieldPlanner:
             'You choose where a pre-Renewal Ragnarok Online character hunts. Pick one field_id from the '
             'options (the current one keeps it) and give a short reason based only on the facts. Options are '
             'already checked as reachable and safe; hits and hp_loss are estimates per kill, history is the '
-            "character's own record. Its temperament: " + TEMPERAMENTS[mood] + ' Return only JSON. You cannot '
+            "character's own record. For a job goal consider job_exp_per_hit separately from base exp. "
+            "Its temperament: " + TEMPERAMENTS[mood] + ' Return only JSON. You cannot '
             'move, fight or execute game actions; deterministic code travels and hunts.')},
             {'role': 'user', 'content': json.dumps({'trigger': why, 'character': facts, 'current_field': current,
                                                     'options': [field_prompt_option(o) for o in options]})}]
