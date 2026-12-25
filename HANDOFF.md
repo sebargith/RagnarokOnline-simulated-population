@@ -1,7 +1,7 @@
 # Relevo — Ragnarok Agents
-Último cambio de Codex en codex/single-agent-plan (d1699a0 y 69dadbb). Simulador offline de Life y corrección de pausas
-atascadas al perder life.end tras llegar. 109 pruebas seleccionadas OK. 100/100 recuperaciones sintéticas, sin prueba en vivo.
-Uso y límites en docs/CURRENT_STATE.md. Queda pendiente la interacción con personas descrita más abajo.
+Codex en codex/single-agent-plan hasta 5fc2161. Metas persistentes de oficio, nivel y equipo, personalidad en las
+invitaciones y elección local de campo. 229 pruebas seleccionadas OK y simulación goals con 100 personajes.
+Siguiente: validar en vivo con un novato y un explorador sin plan de grupo. Ver docs/CURRENT_STATE.md.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. R3–R5 hechos (3 bots); siguiente: escala y jugabilidad (docs/research/SCALE_PLAN.md,
 docs/research/RO_GAMEPLAY_DESIGN.md).
@@ -81,7 +81,7 @@ proyecto, no del usuario; él pide cuestionar toda regla heredada que estorbe al
 Prueba en vivo con una persona simulada: fixture `{"Sela": {"puppet": true}, "Tarin": {"people": ["Sela"]}, ...}` y act.request de Sela.
 Personaje visible del usuario: `Traveler` (cuenta 2000020, char 150011, novato 1, grupo 20: `@jumpto`, `@hide`), creado a petición suya; el
 NPC `r1-observer` solo esconde ya a `Visitor`. Entrada con el cliente gráfico sin comprobar.
-SIGUIENTE: resto del paso 3: frases de los bots entre ellos más cortas y variadas; atender peticiones de personas (ven, sígueme,
+Pendiente del paso 3: frases de los bots entre ellos más cortas y variadas; atender peticiones de personas (ven, sígueme,
 cúrame) y aceptar sus intercambios (hoy r1_act los rechaza a los 10 s).
 Si m1.py start dice «Process registry exists» tras reiniciar el equipo: `m1.py stop` limpia el registro (comprueba el ejecutable) y luego start.
 El usuario habla en español desde el 2026-12-23; prioridad: que los bots se sientan y vivan como jugadores reales.

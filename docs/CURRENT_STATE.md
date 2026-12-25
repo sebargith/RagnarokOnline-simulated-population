@@ -1,6 +1,33 @@
 # Estado actual
 
 Solo hechos verificados; la bitácora anterior está en [archive/STATE_LOG-2026-10-12.md](archive/STATE_LOG-2026-10-12.md).
+
+## Metas personales y planificación local
+
+[Life](../agent/life.py) conserva en el life.json individual la meta, los rasgos y las últimas ocho transiciones.
+El novato persigue Job 10. Después puede buscar nivel base hasta 99 o equipo según su carácter. El ahorro incluye
+la reserva de consumibles. La adquisición requiere observar el objeto y una sustitución se registra aparte.
+El plan de compra efectivo sigue bajo las reglas de tienda y equipo existentes. La sociabilidad influye al aceptar
+descansos junto con el vínculo personal. El chat recibe la intención del propio personaje.
+
+[FieldChoice](../scripts/run_r1.py) registra la intención y el temperamento en las decisiones de campo. Se mantienen
+la validación, el plan de grupo y la estancia mínima. Al cambiar, la elección local usa campos a ≥95 % de la mejor
+puntuación. Considera EXP de oficio, cercanía a suministros, peligro, muertes propias o EXP base según el objetivo
+y el temperamento. Al subir de nivel, un explorador con meta de nivel base y al menos 20 minutos de experiencia
+en el campo puede probar otro desconocido de peligro estimado igual o menor. Si faltan alternativas al 95 %,
+admite la mejor desde el 80 %. Este umbral es provisional.
+
+```powershell
+& ../.venv/Scripts/python.exe -B scripts/simulate_life.py --scenario goals --bots 100 --hours 4
+```
+
+Semilla 1, grupos de cuatro, 720 000 decisiones de Life. El escenario proporciona progreso de oficio y Zeny,
+una tienda ficticia y mejoras alternativas. Hubo 100 metas de oficio, 164 de nivel y 29 de equipo cumplidas,
+con 31 sustituciones aparte. La elección de mapas se probó por separado con perfiles del repositorio e historiales
+sintéticos. Pasaron 229 pruebas seleccionadas. Pendiente comprobar en vivo la intención de un novato y la decisión
+de un explorador al subir de nivel tras la estancia mínima sin acuerdo de grupo. Revisar field-decisions.jsonl y
+contrastar con las muestras del cliente antes de dar por confirmado un desplazamiento.
+
 ## Simulación acelerada de vida cotidiana
 
 Desde `m4-continuous` en PowerShell, con el entorno local del proyecto:
@@ -17,7 +44,7 @@ grupos independientes de 1 a 10, `--details` añade resultados por personaje y l
 
 Los viajes de 60 s, el progreso de un nivel por hora en campo y la entrega de mensajes de grupo son sintéticos.
 Se ejecuta un grupo a la vez, sin clientes, servidor, LLM ni datos reales. No mide capacidad concurrente, combate ni rutas.
-Con semilla 1 y grupos de 4, cada escenario de 100 personajes × 4 h ejecutó 720 000 evaluaciones. En `normal` hubo
+En la versión inicial, con semilla 1 y grupos de 4, cada escenario de 100 personajes × 4 h ejecutó 720 000 evaluaciones. En `normal` hubo
 205 ausencias y con persona ninguna. Los 100 rechazados volvieron a intentarlo y llegaron. Tras perder el fin de pausa,
 100/100 salieron del estado local al superar 45 min desde la salida. Antes de la corrección se atascaron 4/4 en el caso mínimo
 ensayado. 109 pruebas seleccionadas OK. Falta comprobar la recuperación en vivo.
