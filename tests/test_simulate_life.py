@@ -65,3 +65,16 @@ class Simulation(unittest.TestCase):
         for args in (dict(bots=0), dict(hours=25), dict(party_size=11), dict(scenario='unknown')):
             with self.assertRaises(ValueError):
                 simulate(**args)
+
+    def test_plans_count_only_observed_successes(self):
+        report = simulate(bots=12, scenario='goals')
+        self.assertEqual(report['status'], 'ok')
+        t = report['totals']
+        self.assertEqual(t['completed_job'], 12)
+        self.assertGreater(t['replaced'], 0)
+        self.assertGreater(t['synthetic_purchase'], 0)
+        self.assertEqual(t['completed_gear'], t['synthetic_purchase'])
+        self.assertEqual(t['goal_reached'], t['completed_job'] + t['completed_level'] + t['completed_gear'])
+        for row in report['actors']:
+            if row.get('alternative_observed'):
+                self.assertNotIn('completed_gear', row)

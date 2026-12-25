@@ -15,7 +15,7 @@ from agent.life import Life, OUT_MAX_S, TOWN  # noqa: E402
 FIELD = 'prt_fild08'
 STEP = 2
 TRAVEL = 60
-SCENARIOS = ('normal', 'human', 'busy', 'lost-end')
+SCENARIOS = ('normal', 'human', 'busy', 'lost-end', 'goals')
 
 
 class VolatileLife(Life):
@@ -34,6 +34,33 @@ class Actor:
         self.arrive = self.end = self.back = None
         self.work = 0
         self.inbox = []
+        self.inventory = {'501': 1}
+        self.spent = 0
+        self.step = None
+        if scenario == 'goals':
+            self.life.wish = self.upgrade
+
+    @staticmethod
+    def upgrade(sample):
+        # A single synthetic shop option. A different upgrade supersedes it.
+        if not {'2401', '2403'} & sample['inventory'].keys():
+            return dict(id=2401, name='Sandals', price=1500, reserve=500)
+
+    def goal_sample(self, level):
+        level['job'] = min(10, 8 + self.work // 600)
+        zeny = self.work - self.spent
+        if self.work == 1600 and int(self.life.me.split('_')[-1]) % 2:
+            self.inventory['2403'] = 1
+            self.record('alternative_observed')
+        if self.step == 'buy' and self.location == TOWN and '2401' not in self.inventory:
+            if zeny < 2000 or '2403' in self.inventory:
+                self.record('invalid_purchase')
+            else:
+                self.inventory['2401'] = 1
+                self.spent += 1500
+                zeny -= 1500
+                self.record('synthetic_purchase')
+        return dict(job_id=0, zeny=zeny, equipped=[])
 
     def record(self, event, **details):
         self.count[event] += 1
@@ -82,12 +109,20 @@ class Actor:
             # Synthetic level progress, one level per hour active in the field.
             level, exp = divmod(self.work, 3600)
             previous = life.state.get('completed', 0)
+            lv = dict(base=10 + level, exp=exp, exp_max=3600)
+            extra = self.goal_sample(lv) if self.scenario == 'goals' else {}
             life.note(dict(type='sample', t=now, connected=True, map=self.location,
                            party_here=sum(a is not self and a.location == self.location for a in team),
-                           hp=100, hp_max=100, ai=[], dead=False, inventory={'501': 1},
-                           level=dict(base=10 + level, exp=exp, exp_max=3600)))
+                           hp=100, hp_max=100, ai=[], dead=False, inventory=self.inventory.copy(),
+                           level=lv, **extra))
             if life.state.get('completed', 0) > previous:
                 self.record('goal_reached')
+                self.record('completed_' + life.state['done']['kind'])
+            if self.scenario == 'goals':
+                step = (life.plan() or {}).get('step')
+                if step and step != self.step:
+                    self.record('plan_' + step)
+                self.step = step
             if self.count['lost'] and not self.count['recovered'] and not life.out:
                 self.record('recovered')
             if life.out and now - life.out['t'] > OUT_MAX_S and not self.count['stuck']:
@@ -152,12 +187,18 @@ def simulate(bots=4, hours=4, seed=1, scenario='normal', party_size=4):
                     actor.account_interval()
             trace = sorted(trace + local_trace, key=lambda event: event['t'])[:100]
             for actor in team:
+                if scenario == 'goals':
+                    actor.count['replaced'] = actor.life.state.get('replaced', 0)
                 totals.update(actor.count)
                 rows.append(dict(bot=actor.life.me, party=offset // party_size,
+                                 temperament=actor.life.mood,
                                  controller_out_at_cutoff=bool(actor.life.out),
                                  active_at_cutoff=actor.end is not None, **actor.count))
     status = 'ok'
     if any(totals[key] for key in ('stuck', 'overlap')) or (scenario == 'human' and totals['afk_started']):
+        status = 'failed'
+    elif scenario == 'goals' and any(r.get('invalid_purchase') or r.get('completed_job') != 1 or
+                                     r.get('completed_gear', 0) != r.get('synthetic_purchase', 0) for r in rows):
         status = 'failed'
     elif scenario == 'lost-end' and totals['recovered'] < bots:
         status = 'inconclusive'
