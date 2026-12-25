@@ -49,6 +49,22 @@ class LifeTest(unittest.TestCase):
             self.clock.t += 1
         return got
 
+    def test_missing_end_after_arrival_expires_even_for_afk(self):
+        l = self.ready(afk=1)
+        self.run_all(l)
+        l.note({'type': 'life', 't': self.clock.t, 'phase': 'arrived'})
+        self.assertTrue(l.away())
+        self.clock.t = l.out['t'] + life.OUT_MAX_S
+        self.sample(l)
+        self.assertTrue(l.away())
+        self.clock.t += 1
+        self.sample(l)
+        self.assertFalse(l.away())
+        self.assertIsNone(l.out)
+        self.assertFalse(l.todo)
+        self.assertGreaterEqual(l.state['afk'], 1)
+        self.assertIsNone(l.next(self.clock.t, 'f'))
+
     def test_needs_grow_with_time_and_rest_after_a_long_absence(self):
         l = self.ready()
         for _ in range(60):

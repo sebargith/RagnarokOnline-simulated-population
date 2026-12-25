@@ -50,6 +50,17 @@ class Simulation(unittest.TestCase):
         self.assertNotIn('afk_started', totals)
         self.assertGreater(totals['invite'], 0)
 
+    def test_missing_end_expires_without_fabricating_success(self):
+        short = simulate(hours=1, scenario='lost-end')
+        self.assertEqual(short['status'], 'inconclusive')
+        report = simulate(scenario='lost-end')
+        self.assertEqual(report['status'], 'ok')
+        for row in report['actors']:
+            self.assertEqual(row['lost'], 1)
+            self.assertEqual(row['recovered'], 1)
+            self.assertGreater(row['start'], 1)
+            self.assertEqual(row['start'], row.get('end', 0) + 1 + row['active_at_cutoff'])
+
     def test_bounds(self):
         for args in (dict(bots=0), dict(hours=25), dict(party_size=11), dict(scenario='unknown')):
             with self.assertRaises(ValueError):

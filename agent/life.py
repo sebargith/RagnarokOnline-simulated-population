@@ -128,13 +128,17 @@ class Life:
         if seen is not None and t - seen > AWAY_RESET_S:
             st['fatigue'] = st['company'] = 0.0
         dt = min(max(t - seen, 0), 15) if seen is not None else 0
+        # The bridge can disappear after arrival too. Expire the local intent
+        # without reporting a successful rest or announcing a return.
+        if self.out and t - self.out.get('t', t) > OUT_MAX_S:
+            self.out = None
+            self.todo.clear()
+            st['last'] = t
         sitting = bool(self.out and self.out['phase'] == 'there')
         if sitting:
             st['fatigue'] = max(0, st['fatigue'] - dt / 240)
             if e.get('party_here'):
                 st['company'] = max(0, st['company'] - dt / 180)
-        elif self.out and t - self.out.get('t', t) > OUT_MAX_S:
-            self.out = None
         elif not e.get('dead'):
             st['fatigue'] += self.speed * dt / self.stamina
             st['afk'] += self.speed * dt / self.afk_every
