@@ -266,6 +266,34 @@ class FieldDecision(unittest.TestCase):
         picks = {run_r1.local_field(opts, None, who, 10)[0] for who in ('Nilo', 'Tarin', 'Sela', 'Aldo', 'Bea', 'Cid')}
         self.assertGreater(len(picks), 1)                                       # not every bot on the same map
 
+    def test_personal_ranking_is_limited_to_comparable_options(self):
+        opts = [dict(field_id='far', score=1, danger=.2, exp_per_hit=7, job_exp_per_hit=4, hops=3),
+                dict(field_id='safe', score=.98, danger=.1, exp_per_hit=5, job_exp_per_hit=9, hops=2),
+                dict(field_id='town', score=.95, danger=.3, exp_per_hit=6, job_exp_per_hit=3, hops=1),
+                dict(field_id='below', score=.94, danger=0, exp_per_hit=100, job_exp_per_hit=100, hops=0)]
+        def pick(name, **kw):
+            return run_r1.local_field(opts, None, name, 12, **kw)[0]
+        self.assertEqual(pick('Tarin'), 'safe')
+        self.assertEqual(pick('Tarin', memories={'safe': {'deaths': 1}}), 'far')
+        self.assertEqual(pick('Bot2'), 'far')  # ambitious
+        self.assertEqual(pick('Bot2', step='job'), 'safe')
+        self.assertEqual(pick('Bot2', step='save'), 'town')
+        history = {'far': {'minutes': 25}, 'town': {'kills': 3}}
+        self.assertEqual(run_r1.local_field(opts, 'far', 'Nilo', 12, memories=history)[0], 'far')
+        self.assertEqual(run_r1.local_field(opts, 'far', 'Nilo', 12, memories=history, explore=True)[0], 'safe')
+
+    def test_saved_goal_reaches_local_decision_and_party_still_wins(self):
+        p = run_r1.paths(self.runtime)
+        p['base'].mkdir(parents=True)
+        p['life'].write_text(json.dumps({'goal': dict(kind='gear', id=2403, item='Shoes', price=3500, reserve=1000)}))
+        self.policy['character'].update(job='Swordman', zeny=100)
+        choice = run_r1.FieldChoice(self.runtime)
+        out = choice.decide(self.policy, 'start')
+        self.assertEqual(out['facts']['intent']['step'], 'save')
+        self.assertEqual(out['facts']['temperament'], 'explorer')
+        choice.prefer = lambda: out['field_id']
+        self.assertEqual(choice.decide(self.policy, 'level_up')['decision'], 'party_plan')
+
     def test_field_history_and_reloaded_fields_count_as_hunting(self):
         events = [sample(0), {'t': 1, 'type': 'kill'}, sample(5), sample(10, map='prt_fild08'),
                   {'t': 11, 'type': 'reloaded', 'id': 'r', 'ok': 1, 'lockMap': 'prt_fild08', 'error': ''},

@@ -136,6 +136,24 @@ class LifeTest(unittest.TestCase):
         self.assertIsNone(l.plan())
         self.assertEqual(l.state['completed'], 1)
 
+    def test_novice_pursues_job_level_across_sessions_not_a_class_change(self):
+        l = self.make()
+        self.sample(l, job_id=0, level={'base': 10, 'job': 8})
+        self.assertEqual(l.plan()['step'], 'job')
+        l = self.make()
+        self.sample(l, job_id=0, level={'base': 11, 'job': 9, 'job_exp': 50, 'job_exp_max': 100})
+        self.assertAlmostEqual(l.progress(), .75)
+        self.sample(l, job_id=0, level={'base': 11, 'job': 10})
+        self.assertEqual(l.state['done'], {'kind': 'job', 'from': 8, 'n': 10})
+        self.assertEqual(l.plan()['step'], 'level')
+
+    def test_new_class_alone_does_not_claim_an_unseen_milestone(self):
+        l = self.make()
+        self.sample(l, job_id=0, level={'base': 10, 'job': 9})
+        self.sample(l, job_id=1, level={'base': 10, 'job': 1})
+        self.assertEqual(l.state['replaced'], 1)
+        self.assertNotIn('done', l.state)
+
     def test_social_trait_changes_a_marginal_invitation(self):
         for social in (0, 1):
             l = self.ready(fatigue=.3)

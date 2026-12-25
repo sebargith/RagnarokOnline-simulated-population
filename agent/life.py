@@ -50,9 +50,10 @@ LINES = {
 }
 TALK = {
     'goal_level': ['Want to reach base {n} soon.', 'Base {n}, that is the plan.'],
+    'goal_job': ['Working on novice job {n}.', 'Job {n} first, then a new class.'],
     'goal_gear': ['Saving up for {item}.', 'Hoping to get {item}.'],
     'goal_ready': ['I can afford {item} now.', 'Got enough for {item}.'],
-    'goal_done': ['Finally got {item}!', 'Base {n} at last!'],
+    'goal_done': ['Finally got {item}!', 'Base {n} at last!', 'Made it to novice job {n}!'],
     'scare': ['That {mob} nearly killed me.', 'Still shaking from that {mob}.'],
     'kills': ['{n} {mob} today, enough of those.', 'I see {mob} when I close my eyes.'],
 }
@@ -77,6 +78,19 @@ def heard(kind, text):
 def trait(name, key):
     """0..1, fixed for this character."""
     return hashlib.sha256(f'{key}|{name}'.encode()).digest()[0] / 255
+
+
+def personal_plan(g, zeny):
+    """Describe an intention without claiming an action or disclosing it to peers."""
+    if not g:
+        return None
+    if g['kind'] == 'gear':
+        target = g['price'] + g.get('reserve', 0)
+        return {'step': 'buy' if (zeny or 0) >= target else 'save', 'target_zeny': target,
+                'goal': f"get {g['item']} for {g['price']} zeny and keep {g.get('reserve', 0)} in reserve"}
+    if g['kind'] == 'job':
+        return {'step': 'job', 'goal': f"reach novice job level {g['n']}"}
+    return {'step': 'level', 'goal': f"reach base level {g['n']}"}
 
 
 class Life:
@@ -189,13 +203,19 @@ class Life:
         if not base:
             return
         gear = bool(g and g['kind'] == 'gear')
-        if gear:
+        job = s['level'].get('job')
+        novice = s.get('job_id') == 0 and job and job < 10
+        if g and g['kind'] == 'job':
+            if novice or s.get('job_id') is None or not job:
+                return
+            done = s['job_id'] == 0 and job >= g['n']
+        elif gear:
             if s.get('inventory') is None:
                 return
             done = (s['inventory'].get(str(g['id']), 0) > 0 or g['id'] in (s.get('equipped') or ()))
         else:
             done = g and base >= g['n']
-            if g and not done and g['n'] <= BASE_CAP:
+            if g and not done and g['n'] <= BASE_CAP and not novice:
                 return
         if done:
             self.state['done'] = g
@@ -213,8 +233,10 @@ class Life:
             return
         self.reviewed = review
         wants_gear = gear or self.thrift >= .4 or base >= BASE_CAP
-        wish = self.wish(s) if self.wish and wants_gear and not (gear and done) else None
-        if wish:
+        wish = self.wish(s) if self.wish and wants_gear and not novice and not (gear and done) else None
+        if novice:
+            goal = {'kind': 'job', 'n': 10, 'from': job}
+        elif wish:
             goal = dict(kind='gear', id=wish['id'], item=wish['name'], price=wish['price'],
                         reserve=wish.get('reserve', 0))
         elif base < BASE_CAP:
@@ -234,16 +256,7 @@ class Life:
             self.save()
 
     def plan(self):
-        """Personal intent only. Neither a purchase order nor a confirmed action."""
-        g = self.state['goal']
-        if not g:
-            return None
-        if g['kind'] == 'gear':
-            target = g['price'] + g.get('reserve', 0)
-            ready = self.progress() >= 1
-            return {'step': 'buy' if ready else 'save', 'target_zeny': target,
-                    'goal': f"get {g['item']} for {g['price']} zeny and keep {g.get('reserve', 0)} in reserve"}
-        return {'step': 'level', 'goal': f"reach base level {g['n']}"}
+        return personal_plan(self.state['goal'], (self.s or {}).get('zeny'))
 
     def progress(self):
         """0..1 of the current goal."""
@@ -253,8 +266,11 @@ class Life:
         if g['kind'] == 'gear':
             return min(1, (s.get('zeny') or 0) / max(1, g['price'] + g.get('reserve', 0)))
         lv = s.get('level') or {}
-        part = (lv.get('exp') or 0) / max(1, lv.get('exp_max') or 1)
-        return max(0, min(1, (lv.get('base', 0) + part - g['from']) / max(1, g['n'] - g['from'])))
+        job = g['kind'] == 'job'
+        prefix = 'job_' if job else ''
+        part = (lv.get(prefix + 'exp') or 0) / max(1, lv.get(prefix + 'exp_max') or 1)
+        level = lv.get('job' if job else 'base', 0)
+        return max(0, min(1, (level + part - g['from']) / max(1, g['n'] - g['from'])))
 
     # -- requests
     def _say(self, kind, at, **fields):
@@ -374,7 +390,7 @@ class Life:
                 self.talked = now
                 return text
         if done:
-            topics.append(('goal_done', TALK['goal_done'][0 if done['kind'] == 'gear' else 1], done))
+            topics.append(('goal_done', TALK['goal_done'][{'gear': 0, 'level': 1, 'job': 2}[done['kind']]], done))
         if self.scare in monsters:
             topics.append(('scare', self._pick(TALK['scare']), {'mob': monsters[self.scare]}))
         if goal:

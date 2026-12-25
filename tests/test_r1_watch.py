@@ -59,7 +59,7 @@ class World:
                               'resources': lambda pid, **kw: self.resources(pid, **kw), 'stop': self.stop,
                               'prepare': self.prepare, 'progress_report': lambda *a, **k: {},
                               'gear_buy': lambda *a: self.gear, 'FieldChoice': self.choice,
-                              'social_controller': lambda rt: None}.items():  # R3 social: tests/test_r3_social.py
+                              'social_controller': lambda rt, **kw: None}.items():  # R3 social: tests/test_r3_social.py
             patcher = mock.patch.object(run_r1, target, value)
             patcher.start()
             test.addCleanup(patcher.stop)
@@ -346,7 +346,7 @@ class Social(unittest.TestCase):
                 calls.append(len(events))
                 return {'id': 'greet-nilo-1', 'action': 'say', 'channel': 'public', 'text': 'Hi Nilo!'} \
                     if len(calls) == 3 else None
-        with mock.patch.object(run_r1, 'social_controller', lambda rt: Fake()):
+        with mock.patch.object(run_r1, 'social_controller', lambda rt, **kw: Fake()):
             out = w.watch(30)
         request = json.loads((w.p['observer']/'act.request').read_text(encoding='utf-8'))
         self.assertEqual(request['text'], 'Hi Nilo!')
@@ -364,7 +364,7 @@ class SharedPlan(unittest.TestCase):
             together = staticmethod(lambda: 0)
             step = staticmethod(lambda events: None)
             take_plan = staticmethod(lambda: plans.pop() if plans else None)
-        with mock.patch.object(run_r1, 'social_controller', lambda rt: Fake()):
+        with mock.patch.object(run_r1, 'social_controller', lambda rt, **kw: Fake()):
             out = w.watch(30)
         field = json.loads(w.p['field'].read_text(encoding='utf-8'))
         self.assertEqual((field['field_id'], field['decision'], field['reason']),

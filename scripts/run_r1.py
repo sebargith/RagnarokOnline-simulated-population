@@ -90,15 +90,54 @@ KEEP_SHARE = .9    # without the planner: keep the current field while it scores
 SPREAD_SHARE = .95 # else pick among options this close to the best, by identity, so bots spread over maps
 
 
-def local_field(options, current, who, level):
-    """Deterministic field choice (scale plan: no model call): options are scored and sorted best first."""
+def local_field(options, current, who, level, step='level', memories=None, explore=False):
+    """Rank only comparable validated fields. Never treat a preference as permission."""
+    from agent.hunting import temperament
+    mood = temperament(who)
     best = options[0]['score']
     score = {o['field_id']: o['score'] for o in options}
+    near = [o for o in options if o['score'] >= SPREAD_SHARE * best]
+
+    def experience(o):
+        own = (memories or {}).get(o['field_id'], {})
+        # These observations may overlap. Never add the two sets of counters.
+        return {k: max(own.get(k, 0), o.get('history', {}).get(k, 0)) for k in ('kills', 'minutes', 'deaths')}
+
+    def new(o):
+        seen = experience(o)
+        return not seen['deaths'] and not seen['kills'] and seen['minutes'] < 1
+
+    fresh = [o for o in near if new(o) and o['field_id'] != current]
+    scouting = mood == 'explorer' and step == 'level' and fresh
     if current in score and score[current] >= KEEP_SHARE * best:
-        return current, f'kept: {score[current]} of best {best}'
-    near = [o['field_id'] for o in options if o['score'] >= SPREAD_SHARE * best]
-    pick = near[zlib.crc32(f'{who}|{level}'.encode()) % len(near)]
-    return pick, f'best scores {near}, picked by identity'
+        here = next(o for o in options if o['field_id'] == current)
+        if not (explore and scouting and experience(here)['minutes'] >= MIN_STAY_S / 60):
+            return current, f'kept: {score[current]} of best {best}'
+    if step == 'job':
+        reason = 'progress towards novice job 10'
+        value = max(o.get('job_exp_per_hit', 0) for o in near)
+        near = [o for o in near if o.get('job_exp_per_hit', 0) == value]
+    elif scouting:
+        near = fresh
+        reason = 'explore an unfamiliar field'
+    elif step in ('save', 'buy'):
+        reason = 'stay near supplies while saving or shopping'
+        hops = min(o.get('hops', 0) for o in near)
+        near = [o for o in near if o.get('hops', 0) == hops]
+    else:
+        reason = 'progress towards a level'
+
+    def rank(o):
+        if mood == 'prudent':
+            return (bool(experience(o)['deaths']), o.get('danger', 0))
+        if mood == 'ambitious':
+            return (-o.get('exp_per_hit', 0),)
+        return (experience(o)['minutes'],)
+
+    top = min(map(rank, near))
+    tied = [o['field_id'] for o in near if rank(o) == top]
+    pick = tied[zlib.crc32(f'{who}|{level}'.encode()) % len(tied)]
+    return pick, f'{mood}: {reason}; preferred {tied}'
 GPU_EVERY_S = 60  # nvidia-smi costs ~70 ms: the GPU guard reads it once a minute
 ROTATE_BYTES = 16 * 2**20  # start: a larger events.jsonl is moved aside first
 
@@ -304,6 +343,7 @@ class FieldChoice:
         self.planner = FieldPlanner(service, who=WHO) if service else None
         self.pending = None
         self.prefer = None  # () -> field agreed with the party (R4), kept while it is a validated option
+        self.life = self.memories = None
 
     def start(self, policy, why, history=None, history_until=None):
         """history: own kills and hunting time per map since the last decision, up to
@@ -325,13 +365,23 @@ class FieldChoice:
         keep = current if any(o['current'] for o in options) else None
         c = policy['character']
         facts = {'level': c['level'], 'job': c['job'], 'stats': c['stats'], 'hp_max': c['hp_max']}
+        from agent.hunting import temperament
+        facts['temperament'] = temperament(NAME)
+        if self.life:
+            facts['intent'] = self.life.plan()
+        elif why != 'class_change':
+            from agent.life import personal_plan
+            facts['intent'] = personal_plan(load(p['life'], {}).get('goal'), c.get('zeny'))
+            job = c['level'].get('job')
+            if c['job'] == 'Novice' and job and job < 10:
+                facts['intent'] = personal_plan({'kind': 'job', 'n': 10}, None)
+        maps = self.memories.state['maps'] if self.memories else load(p['memories'], {}).get('maps', {})
         since = last.get('since', last.get('t')) if last.get('field_id') else None
         stay = bool(why == 'level_up' and keep and since and time.time() - since < MIN_STAY_S)
         self.pending = {'why': why, 'options': options, 'current': keep, 'previous': current, 'history': stored,
                         'history_until': history_until or time.time(), 'facts': facts, 't': time.time(),
-                        'since': since, 'stay': stay}
+                        'since': since, 'stay': stay, 'maps': maps}
         if self.planner and not stay:
-            from agent.hunting import temperament
             self.planner.request(facts, options, keep, temperament(NAME), why)
         return self.pending
 
@@ -356,7 +406,9 @@ class FieldChoice:
             field, decision = q['current'], 'min_stay'
             reason = f"arrived {round(time.time() - q['since'])} s ago (< {MIN_STAY_S} s) and still a validated option"
         elif result['status'] == 'local':
-            field, reason = local_field(q['options'], q['current'], NAME, (q['facts'].get('level') or {}).get('base'))
+            intent = q['facts'].get('intent') or {}
+            field, reason = local_field(q['options'], q['current'], NAME, (q['facts'].get('level') or {}).get('base'),
+                                        intent.get('step', 'level'), q.get('maps'), explore=q['why'] == 'level_up')
             decision = 'local'
         elif result['status'] == 'proposed' and result['proposal']['field_id'] in ids:
             field, decision, reason = result['proposal']['field_id'], 'planner', result['proposal']['reason']
@@ -1002,6 +1054,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     meet_seen = meet_key(active_meet(runtime))
     if social:
         choice.prefer = social.plan_field
+        choice.life, choice.memories = getattr(social, 'life', None), getattr(social, 'memories', None)
 
     def request_reload(name, trigger, result, **extra):
         """The single sync point: the profile is written; ask r1_reload to apply it and

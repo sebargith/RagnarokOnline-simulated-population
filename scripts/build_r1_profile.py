@@ -416,9 +416,11 @@ def field_options(policy, tables, danger=None, current=None, history=None, limit
         if not facts['exp_per_hit'] or facts['aggressive_threats']:
             continue
         own = history.get(name, {})
+        job_value = sum(m['share'] * monsters[str(m['id'])].get('job_exp', 0) / m['hits']
+                        for m in facts['monsters'] if m['viable'])
         score = facts['exp_per_hit'] * (1 - min(facts['danger'], .9)) / (1 + .25 * hops[name])
         out.append({'field_id': name, 'current': name == current, 'hops': hops[name], 'supply_round_trip_s': None,
-                    'unsafe': [], 'score': round(score, 3), **facts,
+                    'unsafe': [], 'score': round(score, 3), 'job_exp_per_hit': round(job_value, 2), **facts,
                     'history': {'kills': own.get('kills', 0), 'minutes': round(own.get('hunt_s', 0) / 60, 1),
                                 'deaths': (danger or {}).get(name, {}).get('deaths', 0)}})
     out.sort(key=lambda o: (-o['score'], o['field_id']))
