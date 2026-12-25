@@ -81,12 +81,12 @@ class Actor:
         if now % 10 == 0:
             # Synthetic level progress, one level per hour active in the field.
             level, exp = divmod(self.work, 3600)
-            previous = life.state['goal']
+            previous = life.state.get('completed', 0)
             life.note(dict(type='sample', t=now, connected=True, map=self.location,
                            party_here=sum(a is not self and a.location == self.location for a in team),
                            hp=100, hp_max=100, ai=[], dead=False, inventory={'501': 1},
                            level=dict(base=10 + level, exp=exp, exp_max=3600)))
-            if previous and previous != life.state['goal']:
+            if life.state.get('completed', 0) > previous:
                 self.record('goal_reached')
             if self.count['lost'] and not self.count['recovered'] and not life.out:
                 self.record('recovered')

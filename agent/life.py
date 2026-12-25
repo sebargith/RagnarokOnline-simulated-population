@@ -14,6 +14,10 @@ import time
 import zlib
 from pathlib import Path
 
+from agent.hunting import temperament
+
+BASE_CAP = 99  # pre-renewal job_exp.yml, classes supported by R1
+
 TOWN = 'prontera'
 PARTY_SPOT = (156, 178)  # south of the fountain
 SEATS = [(0, 0), (2, 0), (-2, 1), (1, 3), (-1, 3), (3, 2), (-3, 3), (0, -2), (2, -2), (-2, -2)]
@@ -46,7 +50,8 @@ LINES = {
 }
 TALK = {
     'goal_level': ['Want to reach base {n} soon.', 'Base {n}, that is the plan.'],
-    'goal_gear': ['Saving up for {item}.', 'Next thing I buy: {item}.'],
+    'goal_gear': ['Saving up for {item}.', 'Hoping to get {item}.'],
+    'goal_ready': ['I can afford {item} now.', 'Got enough for {item}.'],
     'goal_done': ['Finally got {item}!', 'Base {n} at last!'],
     'scare': ['That {mob} nearly killed me.', 'Still shaking from that {mob}.'],
     'kills': ['{n} {mob} today, enough of those.', 'I see {mob} when I close my eyes.'],
@@ -77,7 +82,11 @@ def trait(name, key):
 class Life:
     def __init__(self, me, path, everyone=(), clock=time.time, wish=None, speed=1, stay=None):
         self.me, self.path, self.clock = me, Path(path), clock
-        self.wish = wish or (lambda sample: None)  # sample -> gear it cannot afford yet {'id', 'name', 'price'}
+        self.wish = wish  # sample -> validated NPC upgrade or None
+        self.mood = temperament(me)
+        self.thrift = trait(me, 'thrift')
+        self.ambition = trait(me, 'ambition')
+        self.reviewed = None
         self.speed, self.stay = speed, stay        # declared test adjustments: needs grow faster; seconds of a break
         self.seat = SEATS[sorted({me, *everyone}).index(me) % len(SEATS)]
         self.stamina = (30 + 40 * trait(me, 'stamina')) * 60      # hunting time until tired
@@ -96,6 +105,8 @@ class Life:
             self.state.update(json.loads(self.path.read_text(encoding='utf-8')))
         except (OSError, ValueError):
             pass
+        self.state['personality'] = dict(temperament=self.mood, social=self.social,
+                                         ambition=self.ambition, thrift=self.thrift)
         self.saved = self.started = self.clock()
 
     def save(self):
@@ -175,19 +186,64 @@ class Life:
     # -- goals
     def _goal(self, s):
         g, base = self.state['goal'], (s.get('level') or {}).get('base')
-        if not s.get('inventory') or not base:
+        if not base:
             return
-        if g:
-            done = base >= g['n'] if g['kind'] == 'level' else str(g['id']) in s['inventory']
-            if not done:
+        gear = bool(g and g['kind'] == 'gear')
+        if gear:
+            if s.get('inventory') is None:
                 return
+            done = (s['inventory'].get(str(g['id']), 0) > 0 or g['id'] in (s.get('equipped') or ()))
+        else:
+            done = g and base >= g['n']
+            if g and not done and g['n'] <= BASE_CAP:
+                return
+        if done:
             self.state['done'] = g
+            self.state['completed'] = self.state.get('completed', 0) + 1
             self.told.discard('goal_done')
             self._emote('no1', s.get('t', self.clock()))
-        wish = self.wish(s) if trait(self.me, 'thrift') >= .4 and (g or {}).get('kind') != 'gear' else None
-        self.state['goal'] = ({'kind': 'gear', 'id': wish['id'], 'item': wish['name'], 'price': wish['price']} if wish
-                              else {'kind': 'level', 'n': base + 1 + int(3 * trait(self.me, 'ambition')), 'from': base})
-        self.save()
+        # Review a wish at a meaningful change, never run the shop planner every tick.
+        review = (base, s.get('job_id'), tuple(sorted(s.get('equipped') or ())),
+                  frozenset(k for k, v in (s.get('inventory') or {}).items() if v > 0),
+                  gear and self.progress() >= 1, int(s['t'] // 300))
+        if gear and not done and (not self.wish or self.reviewed == review or
+                                  s.get('equipped') is None or s.get('zeny') is None):
+            return
+        if not g and base >= BASE_CAP and review == self.reviewed:
+            return
+        self.reviewed = review
+        wants_gear = gear or self.thrift >= .4 or base >= BASE_CAP
+        wish = self.wish(s) if self.wish and wants_gear and not (gear and done) else None
+        if wish:
+            goal = dict(kind='gear', id=wish['id'], item=wish['name'], price=wish['price'],
+                        reserve=wish.get('reserve', 0))
+        elif base < BASE_CAP:
+            goal = {'kind': 'level', 'n': min(BASE_CAP, base + 1 + int(3 * self.ambition)), 'from': base}
+        else:
+            goal = None
+        if goal != g:
+            reason = 'completed' if done else 'selected'
+            if g and not done and (not wish or wish['id'] != g.get('id')):
+                self.state['replaced'] = self.state.get('replaced', 0) + 1
+                reason = 'replaced'
+            history = self.state.setdefault('goal_history', [])
+            history.append(dict(t=s['t'], reason=reason, previous=g, goal=goal))
+            del history[:-8]
+            self.state['goal'] = goal
+            self.told.discard('goal')
+            self.save()
+
+    def plan(self):
+        """Personal intent only. Neither a purchase order nor a confirmed action."""
+        g = self.state['goal']
+        if not g:
+            return None
+        if g['kind'] == 'gear':
+            target = g['price'] + g.get('reserve', 0)
+            ready = self.progress() >= 1
+            return {'step': 'buy' if ready else 'save', 'target_zeny': target,
+                    'goal': f"get {g['item']} for {g['price']} zeny and keep {g.get('reserve', 0)} in reserve"}
+        return {'step': 'level', 'goal': f"reach base level {g['n']}"}
 
     def progress(self):
         """0..1 of the current goal."""
@@ -195,7 +251,7 @@ class Life:
         if not g or not s:
             return 0
         if g['kind'] == 'gear':
-            return min(1, (s.get('zeny') or 0) / max(1, g['price']))
+            return min(1, (s.get('zeny') or 0) / max(1, g['price'] + g.get('reserve', 0)))
         lv = s.get('level') or {}
         part = (lv.get('exp') or 0) / max(1, lv.get('exp_max') or 1)
         return max(0, min(1, (lv.get('base', 0) + part - g['from']) / max(1, g['n'] - g['from'])))
@@ -254,11 +310,14 @@ class Life:
         if self.out or self.todo or not s or s.get('dead') or busy or s.get('map') != field or not field \
                 or s['hp'] < .6 * (s.get('hp_max') or 1) or {'sellAuto', 'buyAuto', 'storageAuto'} & set(s.get('ai') or ()):
             return None
-        near = CLOSE_EXTRA if self.progress() >= CLOSE else 0
+        # Having enough money is a reason to return to town, not postpone it.
+        near = CLOSE_EXTRA if CLOSE <= self.progress() < 1 else 0
         if self.invited and now >= self.invited['at']:
             peer, bond, self.invited = self.invited['peer'], self.invited['bond'], None
-            if not near and (st['fatigue'] >= JOIN_FATIGUE - .25 * bond
-                             or st['company'] >= JOIN_COMPANY - .25 * bond):
+            # Friendship stays the stronger signal, even for a reserved character.
+            affinity = .25 * bond + .08 * self.social
+            if not near and (st['fatigue'] >= JOIN_FATIGUE - affinity
+                             or st['company'] >= JOIN_COMPANY - affinity):
                 self._break(now, 'join', True)
                 self.out['with'] = peer
             elif zlib.crc32(f'{self.me}|{int(now)}|answer'.encode()) % 2:  # not everyone answers
@@ -319,7 +378,8 @@ class Life:
         if self.scare in monsters:
             topics.append(('scare', self._pick(TALK['scare']), {'mob': monsters[self.scare]}))
         if goal:
-            topics.append(('goal', self._pick(TALK[f"goal_{goal['kind']}"]), goal))
+            topic = 'ready' if goal['kind'] == 'gear' and self.progress() >= 1 else goal['kind']
+            topics.append(('goal', self._pick(TALK[f'goal_{topic}']), goal))
         if self.kills:
             mob, n = max(self.kills.items(), key=lambda kv: kv[1])
             if n >= 15:

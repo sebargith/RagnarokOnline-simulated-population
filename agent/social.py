@@ -317,6 +317,9 @@ class SocialController:
     def facts(self):
         s = self.sample or {}
         out = {'my_name': self.me}
+        plan = self.life and self.life.plan()
+        if plan:
+            out.update(my_goal=plan['goal'], intended_step=plan['step'])
         if s:
             lv = s.get('level') or {}
             out.update(map=s.get('map'), base_level=lv.get('base'), job_level=lv.get('job'),

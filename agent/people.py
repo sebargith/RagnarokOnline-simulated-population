@@ -243,10 +243,6 @@ class People:
         if life:
             out['i_am_doing'] = ('sitting in Prontera, taking a break' if life.sitting() else 'walking to Prontera for a break'
                                  if life.out else 'hunting' if (s.sample or {}).get('map') == s.own_field() else 'on my way')
-            goal = life.state.get('goal')
-            if goal:
-                out['my_goal'] = f"reach base level {goal['n']}" if goal['kind'] == 'level' else \
-                    f"save {goal['price']} zeny to buy {goal['item']}"
         out['zeny'] = (s.sample or {}).get('zeny')
         party = s.party or {}
         if party.get('joined'):

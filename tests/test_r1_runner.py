@@ -199,6 +199,16 @@ class FieldDecision(unittest.TestCase):
         self.assertEqual(d['history']['prt_fild06'], {'kills': 3, 'hunt_s': 60})
         self.assertEqual(run_r1.lock_map(run_r1.with_field(self.policy, d['field_id'])), 'prt_fild08')
 
+    def test_wish_includes_reserve_and_tracks_real_shop_priority(self):
+        tables = run_r1.build_r1_profile.load_tables()
+        s = dict(sample(0, base=18, inv={'1201': 1}), job_id=1, equipped=[1201], zeny=0)
+        wish = run_r1.gear_wish(self.runtime, s, tables)
+        self.assertGreater(wish['reserve'], 0)
+        s['zeny'] = 20000
+        ready = run_r1.gear_wish(self.runtime, s, tables)
+        self.assertEqual(ready['id'], run_r1.gear_buy(self.policy, run_r1.facts_of(s), tables))
+        self.assertLessEqual(ready['price'] + ready['reserve'], s['zeny'])
+
     def test_invalid_or_failed_answer_keeps_the_current_field(self):
         for answer in ({'content': json.dumps({'field_id': 'prt_fild04', 'reason': 'x'})}, RuntimeError('down')):
             run_r1.paths(self.runtime)['field'].unlink(missing_ok=True)  # no recent arrival: the planner is asked

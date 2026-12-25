@@ -673,27 +673,34 @@ def own_field_ids(runtime, sample, team=0, policy_path=None):
     return [o['field_id'] for o in options]
 
 
-def gear_wish(runtime, sample):
-    """The cheapest NPC-shop upgrade this character cannot pay yet {'id', 'name', 'price'}, or None (a goal, agent/life.py)."""
+def gear_wish(runtime, sample, tables=None, policy_path=None):
+    """Prefer the actual planned purchase, otherwise save for a useful upgrade."""
     from agent import gear_plan
     facts = facts_of(sample)
-    policy = effective_policy(runtime)
+    policy = applied_policy(runtime, policy_path)
     up = next((r['do']['upgrade_gear'] for r in policy['rules'] if 'upgrade_gear' in r['do']), None)
     if not facts or not up:
         return None
-    tables = build_r1_profile.load_tables()
-    rich = gear_plan.plan({**facts, 'zeny': 10**9}, tables['equipment'], tables['builds'][up['build']].get('gear', {}),
-                          up['shops'], 0, gear_plan.field_mix(policy, tables), tables.get('size_fix'))
-    far = [b for b in rich['buys'] if b['price'] + int(up['reserve_zeny']) > facts['zeny']]
-    best = min(far, key=lambda b: (b['price'], b['id']), default=None)
-    return best and {k: best[k] for k in ('id', 'name', 'price')}
+    tables = tables or build_r1_profile.load_tables()
+    reserve = int(up['reserve_zeny'])
+    gear = tables['builds'][up['build']].get('gear', {})
+    mix = gear_plan.field_mix(policy, tables)
+
+    def options(character):
+        return gear_plan.plan(character, tables['equipment'], gear, up['shops'], reserve, mix, tables.get('size_fix'))
+
+    best = options(facts)['buy']
+    if not best:
+        best = min(options({**facts, 'zeny': 10**9})['buys'], key=lambda b: (b['price'], b['id']), default=None)
+    return best and dict(id=best['id'], name=best['name'], price=best['price'], reserve=reserve)
 
 
-def life_of(runtime):
+def life_of(runtime, tables=None, policy_path=None):
     from agent.life import Life
     test = test_fixture(runtime, NAME) or {}
     return Life(NAME, paths(runtime)['life'], [c['name'] for c in CHARACTERS.values()],
-                wish=lambda sample: gear_wish(runtime, sample), speed=test.get('life_speed', 1), stay=test.get('life_stay'))
+                wish=lambda sample: gear_wish(runtime, sample, tables, policy_path),
+                speed=test.get('life_speed', 1), stay=test.get('life_stay'))
 
 
 def memories_of(runtime):
@@ -723,7 +730,7 @@ def plan_decision(runtime, plan, facts):
     return record
 
 
-def social_controller(runtime, chat=True):
+def social_controller(runtime, chat=True, tables=None, policy_path=None):
     """R3 social controller of this character (agent/social.py): greets the other project bots and,
     with the local chat model, answers them in short bounded conversations, and people for as long as they
     talk (agent/people.py). Its relationship memory lives in this character's own directory."""
@@ -752,7 +759,7 @@ def social_controller(runtime, chat=True):
                             fixture=test_fixture(runtime, NAME),
                             field_ids=lambda sample, team=0: own_field_ids(runtime, sample, team),
                             follows=follows(runtime), own_field=lambda: current_field(runtime),
-                            life=life_of(runtime), memories=memories_of(runtime))
+                            life=life_of(runtime, tables, policy_path), memories=memories_of(runtime))
 
 
 class EventTail:
@@ -991,7 +998,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     wary_loaded, arrived = (load(p['effective'], None) or policy)['character'].get('wary', []), None
     tail, gpu_last, gpu_t = EventTail(p['events'], started, EVENTS_WINDOW_S), None, -GPU_EVERY_S
     gpu_busy_s, gpu_busy_since = 0.0, None  # time over GPU_MAX: the chat model is off meanwhile
-    social, social_seen, social_log = social_controller(runtime), 0, []
+    social, social_seen, social_log = social_controller(runtime, tables=gear_tables, policy_path=policy_path), 0, []
     meet_seen = meet_key(active_meet(runtime))
     if social:
         choice.prefer = social.plan_field

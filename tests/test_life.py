@@ -101,6 +101,50 @@ class LifeTest(unittest.TestCase):
         l.state['fatigue'] = 1.4
         self.assertTrue(l.next(self.clock.t, 'f'))
 
+    def test_reserve_and_purchase_are_distinct_from_owning_the_item(self):
+        wish = dict(id=1201, name='Knife', price=100, reserve=50)
+        l = self.make(wish=lambda s: wish)
+        l.thrift = 1
+        self.sample(l, inventory={}, equipped=[], zeny=100)
+        self.assertAlmostEqual(l.progress(), 2 / 3)
+        self.assertEqual(l.plan()['step'], 'save')
+        l = self.make(wish=lambda s: wish)
+        self.sample(l, inventory={'1201': 0}, equipped=[], zeny=150)
+        self.assertEqual(l.plan()['step'], 'buy')
+        self.assertNotIn('done', l.state)
+        self.sample(l, inventory={}, equipped=[1201], zeny=50)
+        self.assertEqual(l.state['completed'], 1)
+        self.assertEqual(l.plan()['step'], 'level')
+        self.assertEqual(self.make().state['goal_history'][-1]['reason'], 'completed')
+
+    def test_obsolete_upgrade_is_replaced_without_claiming_a_purchase(self):
+        l = self.make(wish=lambda s: None)
+        l.state['goal'] = {'kind': 'gear', 'id': 1201, 'item': 'Knife', 'price': 50}
+        self.sample(l, inventory=None, equipped=[1101])
+        self.assertEqual(l.plan()['step'], 'save')
+        self.sample(l, inventory={}, equipped=[1101])
+        self.assertEqual(l.state['replaced'], 1)
+        self.assertNotIn('done', l.state)
+        self.assertEqual(l.plan()['step'], 'level')
+
+    def test_level_progress_without_loot_stops_at_classic_cap(self):
+        l = self.make()
+        self.sample(l, level={'base': 98}, inventory={})
+        self.assertEqual(l.state['goal']['n'], 99)
+        for _ in range(2):
+            self.sample(l, level={'base': 99}, inventory={})
+        self.assertIsNone(l.plan())
+        self.assertEqual(l.state['completed'], 1)
+
+    def test_social_trait_changes_a_marginal_invitation(self):
+        for social in (0, 1):
+            l = self.ready(fatigue=.3)
+            l.social = social
+            l.heard('Lia', life.LINES['invite'][0], self.clock.t)
+            self.clock.t += 12
+            l.next(self.clock.t, 'f')
+            self.assertEqual(bool(l.out), bool(social))
+
     def test_invitation_joined_only_when_it_wants_to(self):
         for fatigue, joins in ((.5, True), (.1, False)):
             l = self.ready('Nilo', fatigue=fatigue)
