@@ -1,6 +1,7 @@
 # Relevo — Ragnarok Agents
-Actualizado: 2026-12-23 por Claude (vida cotidiana, recuerdos y conversación con personas, hechos).
-Referencia: codex/single-agent-plan; código b48b268 (lotes A–C); docs en el commit del lote E.
+Último cambio de Codex en codex/single-agent-plan (d1699a0 y 69dadbb). Simulador offline de Life y corrección de pausas
+atascadas al perder life.end tras llegar. 109 pruebas seleccionadas OK. 100/100 recuperaciones sintéticas, sin prueba en vivo.
+Uso y límites en docs/CURRENT_STATE.md. Queda pendiente la interacción con personas descrita más abajo.
 ## Objetivo actual
 Comunidad creíble pre-Renewal. R3–R5 hechos (3 bots); siguiente: escala y jugabilidad (docs/research/SCALE_PLAN.md,
 docs/research/RO_GAMEPLAY_DESIGN.md).

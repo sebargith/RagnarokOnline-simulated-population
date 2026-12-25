@@ -1,7 +1,26 @@
 # Estado actual
 
 Solo hechos verificados; la bitácora anterior está en [archive/STATE_LOG-2026-10-12.md](archive/STATE_LOG-2026-10-12.md).
-Actualizado: 2026-12-12 (Claude).
+## Simulación acelerada de vida cotidiana
+
+Desde `m4-continuous` en PowerShell, con el entorno local del proyecto:
+
+```powershell
+& ../.venv/Scripts/python.exe -B scripts/simulate_life.py --bots 100 --hours 4 --scenario lost-end
+```
+
+[Simulador](../scripts/simulate_life.py) con el controlador [Life](../agent/life.py) real, reloj virtual, decisiones cada 2 s
+y muestras cada 10 s. Cambiar `--scenario` entre `normal`, `human` (persona en el grupo), `busy` (primer intento de salir
+rechazado) y `lost-end` (se pierde el primer fin de pausa). `--seed` determina los nombres y rasgos, `--party-size` define
+grupos independientes de 1 a 10, `--details` añade resultados por personaje y los primeros 100 eventos. Salidas 0 OK,
+1 fallo, 2 parámetros inválidos, 3 cobertura insuficiente del rechazo o la recuperación.
+
+Los viajes de 60 s, el progreso de un nivel por hora en campo y la entrega de mensajes de grupo son sintéticos.
+Se ejecuta un grupo a la vez, sin clientes, servidor, LLM ni datos reales. No mide capacidad concurrente, combate ni rutas.
+Con semilla 1 y grupos de 4, cada escenario de 100 personajes × 4 h ejecutó 720 000 evaluaciones. En `normal` hubo
+205 ausencias y con persona ninguna. Los 100 rechazados volvieron a intentarlo y llegaron. Tras perder el fin de pausa,
+100/100 salieron del estado local al superar 45 min desde la salida. Antes de la corrección se atascaron 4/4 en el caso mínimo
+ensayado. 109 pruebas seleccionadas OK. Falta comprobar la recuperación en vivo.
 
 ## Personajes
 
