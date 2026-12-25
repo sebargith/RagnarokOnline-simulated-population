@@ -294,6 +294,20 @@ class FieldDecision(unittest.TestCase):
         choice.prefer = lambda: out['field_id']
         self.assertEqual(choice.decide(self.policy, 'level_up')['decision'], 'party_plan')
 
+    def test_explorer_can_leave_a_mature_field_without_accepting_more_danger(self):
+        options = run_r1.build_r1_profile.field_options(self.policy, run_r1.build_r1_profile.load_tables())
+        here = options[0]
+        current = here['field_id']
+        known = {current: {'minutes': 24, 'kills': 10}}
+        chosen, _ = run_r1.local_field(options, current, 'Nilo', 12, memories=known, explore=True)
+        target = next(o for o in options if o['field_id'] == chosen)
+        self.assertNotEqual(chosen, current)
+        self.assertLessEqual(target['danger'], here['danger'])
+        self.assertGreaterEqual(target['score'], run_r1.EXPLORE_SHARE * here['score'])
+        for o in options[1:]:
+            o['danger'] = here['danger'] + .01
+        self.assertEqual(run_r1.local_field(options, current, 'Nilo', 12, memories=known, explore=True)[0], current)
+
     def test_field_history_and_reloaded_fields_count_as_hunting(self):
         events = [sample(0), {'t': 1, 'type': 'kill'}, sample(5), sample(10, map='prt_fild08'),
                   {'t': 11, 'type': 'reloaded', 'id': 'r', 'ok': 1, 'lockMap': 'prt_fild08', 'error': ''},

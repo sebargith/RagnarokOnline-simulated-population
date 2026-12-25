@@ -88,6 +88,7 @@ TOGETHER_S = 180  # on the field this long, only members really seen there count
 TEAM_HOLD_S, TEAM_REFIT_S = 60, 20  # R5: party strength on the field (team_of); least time between two refits for it
 KEEP_SHARE = .9    # without the planner: keep the current field while it scores at least this share of the best
 SPREAD_SHARE = .95 # else pick among options this close to the best, by identity, so bots spread over maps
+EXPLORE_SHARE = .80  # after a full stint, an explorer accepts slower progress for a new, no riskier field
 
 
 def local_field(options, current, who, level, step='level', memories=None, explore=False):
@@ -107,17 +108,27 @@ def local_field(options, current, who, level, step='level', memories=None, explo
         seen = experience(o)
         return not seen['deaths'] and not seen['kills'] and seen['minutes'] < 1
 
+    curious = mood == 'explorer' and step == 'level'
     fresh = [o for o in near if new(o) and o['field_id'] != current]
-    scouting = mood == 'explorer' and step == 'level' and fresh
     if current in score and score[current] >= KEEP_SHARE * best:
         here = next(o for o in options if o['field_id'] == current)
-        if not (explore and scouting and experience(here)['minutes'] >= MIN_STAY_S / 60):
+        # Ordinary 5% ties are rare in the pinned profiles. Only a settled explorer
+        # may deliberately give up yield. Never relax the danger or travel filters.
+        if explore and curious and experience(here)['minutes'] >= MIN_STAY_S / 60:
+            fresh = [o for o in options if o['field_id'] != current and o['score'] >= EXPLORE_SHARE * best
+                     and o.get('danger', 0) <= here.get('danger', 0) and new(o)]
+            if fresh:
+                # Only expand the usual shortlist when it contains no fresh alternative.
+                fresh = [o for o in fresh if o['score'] >= SPREAD_SHARE * best] or fresh[:1]
+        else:
+            fresh = []
+        if not fresh:
             return current, f'kept: {score[current]} of best {best}'
     if step == 'job':
         reason = 'progress towards novice job 10'
         value = max(o.get('job_exp_per_hit', 0) for o in near)
         near = [o for o in near if o.get('job_exp_per_hit', 0) == value]
-    elif scouting:
+    elif curious and fresh:
         near = fresh
         reason = 'explore an unfamiliar field'
     elif step in ('save', 'buy'):
