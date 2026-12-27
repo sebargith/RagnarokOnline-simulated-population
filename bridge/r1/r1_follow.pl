@@ -83,15 +83,20 @@ sub watch_target {
     my $origin = $char->{pos};
     # Compare successive server origins with the SAME previous goal. A new destination,
     # a replan or the leader returning alone never credits the follower with movement.
-    my $moved = $watch{from} && R1Observer::valid_pos($origin)
+    my $trail = $watch{trail} //= {};
+    delete $trail->{$_} for grep { $now - $trail->{$_} > RELEASE_S } keys %$trail;
+    my $cell = R1Observer::valid_pos($origin) ? join(',', @$origin{qw(x y)}) : undef;
+    my $fresh_step = defined $cell && !exists $trail->{$cell} && $watch{from}
         && R1Observer::distance($origin, $watch{from}) > 0;
-    my $advanced = $moved && $watch{goal} && ($watch{route} ||
-        R1Observer::distance($origin, $watch{goal}) < R1Observer::distance($watch{from}, $watch{goal}));
+    $trail->{$cell} = $now if defined $cell;
+    my $advanced = $fresh_step && ($watch{route} || ($watch{goal} &&
+        R1Observer::distance($origin, $watch{goal}) < R1Observer::distance($watch{from}, $watch{goal})));
     $watch{since} //= $now;
     my $reason = $paused || ($near ? 'near' : $route ? 'following_route' : !$v->{pos} ? 'no_position'
         : !$v->{native_pos} ? 'no_native_position' : 'waiting_for_route');
     if ($near || $paused || $advanced) {
         $reason = 'advanced' if $advanced && !$paused;
+        delete $watch{trail} if $near || $paused;
         $watch{since} = $now;
         delete $watch{retried};
     }
@@ -100,9 +105,9 @@ sub watch_target {
         $reason = 'released';
         $released{$name} = $now + COOLDOWN_S;
     } elsif ($elapsed >= RETRY_S && !$watch{retried}) {
-        $watch{retried} = 1;
         $reason = 'retry_deferred';
         if (AI::isIdle() || $ai eq 'follow' || $route) {
+            $watch{retried} = 1;
             AI::dequeue() while AI::is(qw(move route)) && AI::args()->{isFollow};
             AI::clear('follow') if AI::inQueue('follow');
             $reason = 'retry_native';
