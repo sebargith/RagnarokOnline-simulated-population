@@ -67,8 +67,9 @@ class Knowledge:
             self.path = self.endpoint = None
             return
         last = data.get('last_search')
-        if last is not None and not _number(last):
-            self.endpoint = None
+        if 'last_search' not in data or (last is not None and not _number(last)):
+            # Do not turn an unknown cooldown into an unused one on the next save/restart.
+            self.path = self.endpoint = None
         elif last is not None:
             self.last_search = last
         records = data.get('records')
