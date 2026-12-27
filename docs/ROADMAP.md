@@ -42,7 +42,26 @@ progreso, una condición de salida y una alternativa segura si falla.
 **Estado de 1A–1D** · Código escrito y revisado por lectura. Ningún criterio de ejecución está acreditado todavía.
 Los umbrales de aceptación siguen en 30 y 90 s. En esta versión se eligió abandonar a los 60 s y esperar al menos
 120 s y un reencuentro antes de seguir al mismo guía en ese campo. Son ajustes provisionales.
-Quedan pendientes la revisión cruzada y la validación con registros y en vivo. Ver [estado actual](CURRENT_STATE.md).
+Falta contrastar los registros y observar una sesión en vivo. Ver [estado actual](CURRENT_STATE.md).
+
+### Preparación en paralelo mientras el equipo está ocupado
+
+La etapa 1 sigue abierta. Se adelantaron ocho bloques de código por lectura de fuentes, sin ejecutar el proyecto.
+Las cinco etapas y sus criterios de aceptación se mantienen. Activar cada opción por separado tras revisar la anterior.
+
+| Orden | Código preparado | Qué falta demostrar |
+|---|---|---|
+| 1 | Recuerdos con evidencia de proximidad, ayuda y muertes. | Dos personajes recuerdan solo lo que pudieron observar. |
+| 2 | Panel con alertas, actividad, apoyo y comparación entre sesiones. | El panel detecta los bloqueos conocidos y omite el contenido privado. |
+| 3 | Conciliación de tratos y continuación individual tras Job 10. | Un reinicio no duplica operaciones. El novato retoma la caza con equipo y habilidades válidos. |
+| 4 | Peticiones de compañía, espera, cancelación y Heal. | Traveler recibe una respuesta coherente y puede interrumpir el favor sin bloquear el combate. |
+| 5 | Recuerdo de favores, invitaciones y citas privadas. | Reconocer a la persona tras reiniciar y reprogramar una ausencia sin castigarla. |
+| 6 | Prioridades de actividad, exploración y compras en solitario. | La elección cambia por una necesidad real y se interrumpe al aparecer peligro. |
+| 7 | Cuaderno personal y consultas acotadas a SearXNG. | El bot distingue una pista de una observación y sigue jugando si la búsqueda falla. |
+| 8 | Selección por horario al iniciar y borradores de Thief y Merchant. | Medir seis y luego ocho personajes, integrar una clase cada vez y revisar su progreso. |
+
+Las citas de este bloque son entre persona y personaje. Las expediciones entre bots, los cambios de líder
+y la ampliación de la población siguen pendientes. La [guía](USER_GUIDE.txt) recoge los controles opcionales.
 
 ### Segunda entrega y continuidad
 

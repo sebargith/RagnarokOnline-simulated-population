@@ -29,6 +29,29 @@ Guía anterior, con su lista de estados: docs/archive/USER_GUIDE-2026-11.txt.
    - Ventana de seguimiento: tools\r1-panel.cmd nilo (o tarin). Solo lee; cerrarla no para al bot.
    - Antes de una prueba: services/puertos/GPU son compartidos (ComfyUI usa la misma GPU).
 
+   Preparado, pendiente de validar
+   ------------------------------
+   - Al volver a arrancar ya se aplican los cambios de observación, memoria, panel y control de tratos.
+     El registro local de eventos puede contener susurros. No lo compartas en bruto.
+   - Mantén todas las opciones de config/community.json en false durante la primera validación.
+   - Una vez revisada la etapa 1, prueba una función cada vez con un personaje.
+     • requests permite pedir «ven», «sígueme», «espera», «para» o «cúrame» en el campo de caza.
+       Usa el nombre en público o grupo. En privado basta la petición. Las respuestas son en inglés.
+       Heal requiere un compañero herido, habilidad aprendida, alcance y SP suficientes.
+     • Por susurro también admite «te acuerdas de mí», «nos vemos aquí mañana a las 19:30»
+       y «cancelar cita». Después de una cita perdida en ese campo, «mañana a la misma hora».
+       Se usa la hora local del equipo. Una cita no enciende el servidor ni conecta al bot.
+     • initiative añade invitaciones a conocidos con requests activo. Hace falta aceptar por susurro.
+     • activities permite una salida para explorar o abastecerse cuando el personaje está libre.
+     • knowledge guarda pistas por personaje. web añade dos consultas fijas a SearXNG si knowledge
+       está activo. Las pistas quedan para revisión y no ejecutan acciones.
+   - Opciones de flota pendientes de validación
+     • --recover-deals coteja tratos pendientes. Un resultado ambiguo requiere revisión manual.
+     • --first-job BOT=CLASS autoriza un cambio irreversible para ese personaje. Si aparece
+       first-job.pending, revisa el estado de clase en el servidor y el informe antes de continuar.
+     • --schedule filtra los personajes al arrancar según config/schedules.json. No crea cuentas
+       ni desconecta a nadie al cerrar la franja.
+
 4. Pedir evidencia
    - "¿Qué está verificado?" → CURRENT_STATE.md. "¿Qué falta para jugar con Traveler?" → ROADMAP.md.
    - Resultados de pruebas: docs/evidence/. Auditorías y estudios: docs/research/.
