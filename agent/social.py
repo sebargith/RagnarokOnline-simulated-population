@@ -62,7 +62,7 @@ from pathlib import Path
 from agent.callouts import Callouts, PATTERNS, heard_town, is_callout
 from agent.conversation import TEXT_MAX
 from agent.life import is_life_line
-from agent.people import People
+from agent.people import HI_RE, People
 
 GREETING = 'Hi {name}!'
 GREET_COOLDOWN_S = 30 * 60
@@ -204,7 +204,9 @@ class SocialController:
         self.outbox = None     # a drafted line waiting for the peer to come close enough
         self.present = {}      # name -> time it came into view (own seen events)
         self.tried = {}        # name -> time of the last attempt to speak to it
-        self.conv = {}         # peer -> {'lines', 'turns', 'last', 'closed', 'due'}
+        self.conv = {}         # last non-private thread per peer, for greetings and invitations
+        self.threads = {}      # (peer, channel) -> independent conversation
+        self.reply_to = None   # immutable destination and original thread of the pending model answer
         self.sample, self.kills = None, {}
         self.party = None      # last party_state: None until the plugin reports one
         self.invite = None     # pending invite {'party', 't'}
@@ -257,12 +259,15 @@ class SocialController:
 
     def _open(self, peer, now, channel='public'):
         """The open conversation with peer, a new one, or None while it cools down after closing."""
-        c = self.conv.get(peer)
+        c = self.threads.get((peer, channel))
         if c and c['closed'] is None:
             return c
         if c and now - c['closed'] < self._reopen_s():
             return None
-        self.conv[peer] = c = {'lines': [], 'turns': 0, 'last': now, 'closed': None, 'due': None, 'channel': channel}
+        self.threads[peer, channel] = c = {'lines': [], 'turns': 0, 'last': now, 'closed': None, 'due': None,
+                                          'channel': channel}
+        if channel != 'whisper':
+            self.conv[peer] = c
         return c
 
     def _line(self, peer, speaker, text, t, channel='public'):
@@ -273,11 +278,11 @@ class SocialController:
         c['turns'] += 1
         c['last'] = t
         if c['turns'] >= MAX_TURNS:
-            self._close(peer)
+            self._close(peer, channel)
         return c
 
-    def _close(self, peer):
-        c = self.conv.get(peer)
+    def _close(self, peer, channel):
+        c = self.threads.get((peer, channel))
         if c and c['closed'] is None:
             c['closed'], c['due'] = self.clock(), None
             if c['turns'] >= 2:
@@ -309,9 +314,22 @@ class SocialController:
                 return options[pick].format(peer=peer)
         return None
 
-    def open_conversation(self, peer):
-        c = self.conv.get(peer)
+    def open_conversation(self, peer, channel=None):
+        c = self.threads.get((peer, channel)) if channel else self.conv.get(peer)
         return c if c and c['closed'] is None else None
+
+    def _leave_party_chat(self):
+        self.floor = None
+        self.people.leave_party_chat()
+        if self.inflight and self.inflight.get('channel') == 'party':
+            self.inflight['obsolete'] = True
+        if self.outbox and self.outbox.get('channel') == 'party':
+            self.outbox = None
+        for (peer, channel), c in list(self.threads.items()):
+            if channel == 'party':
+                del self.threads[peer, channel]
+                if self.conv.get(peer) is c:
+                    self.conv.pop(peer)
 
     # -- facts the model may state: only this bot's own observations
     def facts(self):
@@ -729,7 +747,9 @@ class SocialController:
     def _party_say(self, kind, peer, text, now, about=None):
         request = {'id': f'{kind}-{peer.lower()}-{int(now * 1000) % 10**9}', 'action': 'say', 'channel': 'party',
                    'text': text}
-        self.inflight = {'id': request['id'], 'sent': now, 'peer': peer, 'kind': kind, 'text': text, 'about': about}
+        request['party'] = (self.party or {}).get('party', '')
+        self.inflight = {'id': request['id'], 'sent': now, 'peer': peer, 'kind': kind, 'text': text,
+                         'channel': 'party', 'about': about}
         return request
 
     def _say(self, kind, peer, text, now, channel='public'):
@@ -737,6 +757,10 @@ class SocialController:
                    'text': text}
         if channel == 'public':
             request['near'] = peer  # public chat reaches only nearby players; party chat reaches the party
+        elif channel == 'whisper':
+            request['to'] = peer
+        elif channel == 'party':
+            request['party'] = (self.party or {}).get('party', '')
         self.inflight = {'id': request['id'], 'sent': now, 'peer': peer, 'kind': kind, 'text': text,
                          'channel': channel}
         self.tried[peer] = now
@@ -746,6 +770,10 @@ class SocialController:
         """New own events since the last call -> at most one act request (dict) or None."""
         now = self.clock()
         for e in events:
+            if (self.inflight and self.inflight.get('obsolete') and e.get('id') == self.inflight['id']
+                    and e.get('type') in ('act_done', 'act_failed')):
+                self.inflight = None
+                continue
             self.callouts.note(e)
             if self.life:
                 self.life.note(e)
@@ -776,6 +804,8 @@ class SocialController:
                     and self.plan['with'] != self.guide():  # with the guide it goes back, unless the map is refused
                 self.plan = None  # the map is now dangerous for this bot: decide alone again
             elif kind == 'party_state':
+                if (self.party or {}).get('party') != e.get('party') or not e.get('joined'):
+                    self._leave_party_chat()
                 self.party = e
             elif kind == 'party_invite':
                 self.invite = {'party': e.get('party', ''), 't': e['t']}
@@ -798,9 +828,13 @@ class SocialController:
                     if self.relations:
                         self.relations.heard(peer, e.get('text', ''), e['channel'])
                     self._bump(peer, 'messages_in')
-                    if self._addressed(peer, e.get('text', ''), self.peers | {self.me}) not in (None, self.me):
+                    if e['channel'] == 'public' and self._addressed(
+                            peer, e.get('text', ''), self.peers | {self.me}) not in (None, self.me):
                         continue  # 'Hello Nilo...' heard by Sela is not said to Sela (R5)
-                    c = self._line(peer, peer, e.get('text', ''), e['t'])
+                    if e['channel'] == 'public' and HI_RE.search(e.get('text', '')):
+                        self.state['greeted'][peer] = e['t']
+                        self._save()
+                    c = self._line(peer, peer, e.get('text', ''), e['t'], e['channel'])
                     if c and c['closed'] is None:
                         c['due'] = e['t']
             elif self.inflight and kind in ('act_done', 'act_failed') and e.get('id') == self.inflight['id']:
@@ -863,7 +897,7 @@ class SocialController:
                     # otherwise the outcome shows up in party_state
                 elif kind == 'act_done':
                     self.state['sent'].append(e['t'])
-                    if f['kind'] == 'greet':
+                    if f['kind'] == 'greet' or (f.get('channel') == 'public' and HI_RE.search(f['text'])):
                         self.state['greeted'][f['peer']] = e['t']
                     self._save()
                     self._bump(f['peer'], 'messages_out')
@@ -874,11 +908,14 @@ class SocialController:
                     self.outbox = None
                 elif f['kind'] == 'open' and str(e.get('error', '')).startswith('rate limit: too soon'):
                     self.topic = {'text': f['text'], 't': now, 'at': now + RETRY_S}  # after r1_act's gap between lines
-                elif str(e.get('error', '')).startswith('peer ') and f['kind'] == 'say':
-                    c = self.open_conversation(f['peer'])
+                elif (str(e.get('error', '')).startswith('peer ') and f['kind'] == 'say'
+                      and f.get('channel') == 'public'):
+                    c = self.open_conversation(f['peer'], 'public')
                     if c and self._party_peer(f['peer']):
                         # too far for public chat, but in the party: carry the conversation over party chat
-                        c['channel'] = 'party'
+                        c = self._open(f['peer'], now, 'party')
+                        if not c:
+                            continue
                         # name the peer, so a third member knows who this line is for (R5 floor)
                         named = f"{f['peer']}, {f['text']}"
                         text = f['text'] if self._addressed(self.me, f['text']) == f['peer'] or len(named) > TEXT_MAX \
@@ -886,9 +923,9 @@ class SocialController:
                         self.outbox = {'peer': f['peer'], 'text': text, 'since': now, 'channel': 'party'}
                     else:
                         self.outbox = self.outbox or {'peer': f['peer'], 'text': f['text'], 'since': now}
-        for peer, c in list(self.conv.items()):
+        for (peer, channel), c in list(self.threads.items()):
             if c['closed'] is None and now - c['last'] > IDLE_S:
-                self._close(peer)
+                self._close(peer, channel)
         limit = DEAL_CONFIRM_S if self.inflight and self.inflight['kind'] in ('deal_give', 'deal_expect') else CONFIRM_S
         if self.inflight and now - self.inflight['sent'] > limit:
             self.inflight = None  # r1_act never answered (not in game): give up this attempt
@@ -913,47 +950,52 @@ class SocialController:
         # 1. A drafted line still waiting for the peer to come close.
         if self.outbox:
             o = self.outbox
-            if now - o['since'] > RETRY_WINDOW_S or not self.open_conversation(o['peer']) or capped:
+            if (now - o['since'] > RETRY_WINDOW_S or capped
+                    or not self.open_conversation(o['peer'], o.get('channel', 'public'))):
                 self.outbox = None
             elif now - self.tried.get(o['peer'], 0) >= RETRY_S and self._fit():
                 return self._say('say', o['peer'], o['text'], now, o.get('channel', 'public'))
         # 2. A drafted reply that just arrived.
         if self.talker and not self.people.busy():
             drafted = self.talker.poll()
-            c = drafted and drafted.get('text') and self.open_conversation(drafted['peer'])
-            if c and not capped and self._fit() and not trade_line(drafted['text']):
-                return self._say('say', drafted['peer'], drafted['text'], now, c.get('channel', 'public'))
+            if drafted and self.reply_to:
+                (peer, channel, original, turns), self.reply_to = self.reply_to, None
+                if (drafted.get('peer') == peer and drafted.get('text') and not capped and self._fit()
+                        and self.open_conversation(peer, channel) is original and original['turns'] == turns
+                        and not trade_line(drafted['text'])):
+                    return self._say('say', peer, drafted['text'], now, channel)
         if capped or not self._fit():
             return None
         # 3. A line to answer: with an audience, ask the model for a draft (sent on a later step); else a quiet reply.
         if (self.talker or self.AUDIENCE_ONLY) and not (self.talker and self.talker.busy()):
-            for peer, c in list(self.conv.items()):
+            for (peer, channel), c in list(self.threads.items()):
                 if c['closed'] is None and c['due'] is not None:
                     due, c['due'] = c['due'], None
                     if now - due > STALE_S or peer in self.ignore:
                         continue
-                    channel = c.get('channel', 'public')
                     if not (self.talker and not self.gpu_busy and (self.audience(channel) or not self.AUDIENCE_ONLY)):
                         text = self.quiet_reply(peer, c)
                         if text is None:
-                            self._close(peer)
+                            self._close(peer, channel)
                             continue
                         self.stats['quiet'] += 1
                         return self._say('say', peer, text, now, channel)
                     self.stats['drafts'] += 1
                     if self.observed and self.observed():
                         self.stats['drafts_observed'] += 1
-                    relation = self.relations.summary(peer) if self.relations else {}
+                    relation = dict(self.relations.summary(peer)) if self.relations else {}
+                    relation.pop('recently_said_by_them', None)  # only this thread supplies quotations
                     if self.memories:
                         relation = {**relation, **self.memories.about(peer)}
                     try:
                         self.talker.request(peer, self.facts(), relation, c['lines'], last=c['turns'] + 1 >= MAX_TURNS)
+                        self.reply_to = (peer, channel, c, c['turns'])
                     except (RuntimeError, ValueError, BufferError):
                         pass  # the model is unavailable: this line stays unanswered
                     return None
         # 4. Greet a peer that came into view.
         for name, since in sorted(self.present.items(), key=lambda kv: kv[1]):
-            if name not in self.peers or name in self.ignore or now - since > STALE_S:
+            if name not in self.peers or name in self.ignore or now - since > STALE_S or self.in_party(name):
                 continue
             c = self.conv.get(name)
             if c and (c['closed'] is None or now - c['closed'] < REOPEN_S):

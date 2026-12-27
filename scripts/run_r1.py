@@ -1113,7 +1113,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     social_seen = tail.total
                     if request:
                         write_request(p['observer'], request)
-                        social_log.append({'t': time.time(), **request})
+                        logged = {k: v for k, v in request.items() if k != 'text'} if request.get('channel') == 'whisper' else request
+                        social_log.append({'t': time.time(), **logged})
             if not alive(pid):
                 reason = 'client_exited'; break
             sample = resources(pid, gpu=time.time() - gpu_t >= GPU_EVERY_S)

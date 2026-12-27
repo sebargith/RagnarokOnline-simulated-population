@@ -46,12 +46,14 @@ def plain_reply(who, text, inviting=False):
 class People:
     def __init__(self, social):
         self.s = social
-        self.talks = {}     # name -> {'lines', 'due', 't', 'channel', 'named', 'turn': (bot, t), 'all'}
+        self.channels = {'whisper': {}, 'party': {}, 'public': {}}
+        self.talks = self.channels['public']
         self.last = {}      # channel -> time of the last line by a person
         self.greet = {}     # name -> when to greet
         self.thank = {}     # name -> when to thank
         self.thanked = {}
         self.invite = {}    # name -> time it asked to join this bot's party
+        self.invite_channel = {}
         self.draft = None   # the person the model is answering now
 
     def is_person(self, name):
@@ -65,7 +67,26 @@ class People:
     def meant(self, text):
         """The person in view or in the party that another bot's line names, or None."""
         around = set(self.s.present) | set((self.s.party or {}).get('online') or ())
-        return next((n for n in sorted(around) if self.is_person(n) and re.search(rf'\b{re.escape(n)}\b', text)), None)
+        return next((n for n in sorted(around) if self.is_person(n) and re.search(rf'\b{re.escape(n)}\b', text, re.I)), None)
+
+    def _inviting(self, who, channel):
+        return who in self.invite and self.invite_channel.get(who, 'public') == channel
+
+    def leave_party_chat(self):
+        self.channels['party'].clear()
+        self.last.pop('party', None)
+        if self.draft and self.draft['channel'] == 'party':
+            self.draft['late'] = True
+        if self.retry and self.retry['channel'] == 'party':
+            self.retry = None
+        for who, channel in list(self.invite_channel.items()):
+            if channel == 'party':
+                self.invite.pop(who, None)
+                del self.invite_channel[who]
+
+    def _can_greet(self, who, now):
+        return (not self.s.in_party(who) and
+                now - self.s.state['greeted'].get(who, float('-inf')) >= GREET_AFTER_S)
 
     def _order(self, key, bots):
         return sorted(bots, key=lambda b: zlib.crc32(f'{key}|{b}'.encode()))
@@ -73,13 +94,35 @@ class People:
     # -- events
     def hear(self, who, text, channel, t):
         s, text = self.s, text.strip()
-        if not text:
+        if not text or channel not in self.channels:
             return
-        self.last[channel] = t
         self.greet.pop(who, None)
-        c = self.talks.setdefault(who, {'lines': [], 'turn': (None, 0)})
-        c['lines'] = c['lines'][-LINES_KEPT:] + [{'speaker': who, 'text': text}]
-        c.update(t=t, channel=channel, due=None, named=False, all=False)
+        named = {b for b in s.peers | {s.me} if re.search(rf'\b{re.escape(b)}\b', text, re.I)}
+        asks = bool(PARTY_RE.search(text)) and not s.in_party(who)
+        if channel != 'whisper':
+            around = set(s.present) if channel == 'public' else set((s.party or {}).get('online') or ())
+            others = {n for n in around if self.is_person(n) and n != who}
+            head = re.sub(r'^(?:hey|hi|hello|hola)\W+', '', text, flags=re.I)
+            if any(re.match(rf'@?{re.escape(n)}\b', head, re.I) for n in others):
+                return
+            if s.me not in named and not ALL_RE.search(text):
+                if named or any(re.search(rf'\b{re.escape(n)}\b', text, re.I) for n in others):
+                    return
+                if others and not asks and not HI_RE.search(text):
+                    turn, since = self.channels[channel].get(who, {}).get('turn', (None, 0))
+                    if turn != s.me or t - since >= TALK_S:
+                        return
+        self.last[channel] = t
+        if self.retry and (self.retry['peer'], self.retry['channel']) == (who, channel):
+            self.retry = None
+        c = self.channels[channel].setdefault(who, {'lines': [], 'turn': (None, 0)})
+        c['lines'] = (c['lines'] + [{'speaker': who, 'text': text}])[-LINES_KEPT:]
+        c.update(t=t, channel=channel, due=None, named=False, all=False, second=False)
+        if self.draft and self.draft['conversation'] is c:
+            self.draft['late'] = True
+        if channel != 'whisper':
+            s.state['greeted'][who] = t
+            s._save()
         if s.relations:
             s.relations.heard(who, text, channel)
         s._bump(who, 'messages_in')
@@ -87,15 +130,12 @@ class People:
             s.memories.meet(who, t)
         bots = {s.me} if channel == 'whisper' else {s.me} | (
             s._battle_party() & s.peers if channel == 'party' else set(s.present) & s.peers)
-        named = {b for b in s.peers | {s.me} if re.search(rf'\b{re.escape(b)}\b', text, re.I)}
-        asks = bool(PARTY_RE.search(text)) and not s.in_party(who)
         if asks and self._leads():
             self.invite[who] = t
+            self.invite_channel[who] = channel
         if channel == 'whisper' or s.me in named:
             c.update(due=t + 2, named=True)
             return
-        if named & bots:
-            return  # said to another one
         order = self._order(f'{who}|{text}', bots)
         speaker, since = c['turn']
         first = (s.party or {}).get('leader') if asks else speaker if t - since < TALK_S else None
@@ -111,20 +151,25 @@ class People:
         who = self.meant(text)
         if who:
             self.s.state['greeted'][who] = t
-        for c in self.talks.values():
-            if c['channel'] == channel and 0 <= t - c['t'] < 60:
-                c['turn'] = (bot, t)
-                if text:  # it heard that answer too
-                    c['lines'] = c['lines'][-LINES_KEPT:] + [{'speaker': bot, 'text': text}]
-                if not c['named'] and not c.get('second'):
-                    c['due'] = None
-                    if self.draft and self.talks.get(self.draft['who']) is c:
-                        self.draft['late'] = True  # somebody was quicker: keep it to itself
-        self.greet.clear()
+            self.s._save()
+            self.greet.pop(who, None)
+        turns = [(p, c) for p, c in self.channels.get(channel, {}).items()
+                 if (not who or who == p) and 0 <= t - c['t'] < 60]
+        if len(turns) != 1:
+            return
+        peer, c = turns[0]
+        self.greet.pop(peer, None)
+        c['turn'] = (bot, t)
+        if text:
+            c['lines'] = (c['lines'] + [{'speaker': bot, 'text': text}])[-LINES_KEPT:]
+        if not c['named'] and not c.get('second'):
+            c['due'] = None
+            if self.draft and self.draft['conversation'] is c:
+                self.draft['late'] = True
 
     def appeared(self, who, t):
         s = self.s
-        if t - s.state['greeted'].get(who, float('-inf')) < GREET_AFTER_S:
+        if not self._can_greet(who, t):
             return
         order = self._order(f'greet|{who}', {s.me} | (set(s.present) & s.peers))
         self.greet[who] = t + GREET_WAIT_S + STEP_IN_S * order.index(s.me)
@@ -143,17 +188,21 @@ class People:
         request = {'id': f'{kind}-{int(now * 1000) % 10**9}', 'action': 'say', 'channel': channel, 'text': text}
         if channel == 'whisper':
             request['to'] = who
+        elif channel == 'party':
+            request['party'] = (self.s.party or {}).get('party', '')
         self.s.inflight = {'id': request['id'], 'sent': now, 'peer': who, 'kind': kind, 'text': text, 'channel': channel}
         return request
 
     def result(self, f, ok, error, now):
-        who, c = f['peer'], self.talks.get(f['peer'])
+        who = f['peer']
         if f['kind'] == 'person_invite':
-            if not ok:  # too soon after a line: again shortly
+            if not ok and who not in self.invite:  # too soon after a line: again shortly
                 self.invite[who], self.invite_at = f['asked'], now + 4
+                self.invite_channel[who] = f['channel']
             return
         if not ok:
-            if 'rate limit: too soon' in error:
+            latest = self.channels[f['channel']].get(who, {}).get('t', 0)
+            if 'rate limit: too soon' in error and latest <= f['sent']:
                 self.retry = {'peer': who, 'text': f['text'], 'channel': f['channel'], 'kind': f['kind'], 'at': now + 2,
                               'until': now + 30}
             return
@@ -161,9 +210,10 @@ class People:
         if f['kind'] == 'person_greet':
             self.s.state['greeted'][who] = now
             self.s._save()
-        c = self.talks.setdefault(who, {'lines': [], 'due': None, 't': now, 'channel': f['channel'], 'named': False, 'all': False})
+        c = self.channels[f['channel']].setdefault(who, {'lines': [], 'due': None, 't': now, 'channel': f['channel'],
+                                                       'named': False, 'all': False})
         c['turn'] = (self.s.me, now)
-        c['lines'] = c['lines'][-LINES_KEPT:] + [{'speaker': self.s.me, 'text': f['text']}]
+        c['lines'] = (c['lines'] + [{'speaker': self.s.me, 'text': f['text']}])[-LINES_KEPT:]
 
     retry, invite_at = None, 0
 
@@ -177,7 +227,8 @@ class People:
             r = self.retry
             if now >= r['at']:
                 self.retry = None
-                if now < r['until']:
+                if now < r['until'] and (r['kind'] != 'person_greet' or
+                                         (r['peer'] in s.present and self._can_greet(r['peer'], now))):
                     return self._say(r['peer'], r['text'], r['channel'], now, r['kind'])
             return None
         if self.draft:
@@ -185,48 +236,56 @@ class People:
             if not got:
                 return None
             who, self.draft = self.draft, None
-            c = self.talks[who['who']]
-            if who.get('late'):
+            if who.get('late') or now - who['conversation']['t'] > FORGET_S or got.get('peer', who['who']) != who['who']:
                 return None
             s.stats['person_model' if got.get('text') else 'person_plain'] = \
                 s.stats.get('person_model' if got.get('text') else 'person_plain', 0) + 1
-            return self._say(who['who'], got.get('text') or plain_reply(who['who'], who['text'], who['invite']), c['channel'], now)
+            text = got.get('text') or plain_reply(who['who'], who['text'], who['invite'])
+            return self._say(who['who'], text, who['channel'], now)
         for who, t in list(self.invite.items()):
-            if now - t > INVITE_S or s.in_party(who):
+            channel = self.invite_channel.get(who, 'public')
+            if now - t > INVITE_S or s.in_party(who) or not self._leads():
                 del self.invite[who]
-            elif now - t > 8 and now >= self.invite_at and not (self.talks[who]['due']):
+                self.invite_channel.pop(who, None)
+            elif now - t > 8 and now >= self.invite_at and not self.channels[channel][who]['due']:
                 del self.invite[who]
+                self.invite_channel.pop(who, None)
                 request = {'id': f'person_invite-{int(now * 1000) % 10**9}', 'action': 'party_invite', 'to': who}
-                s.inflight = {'id': request['id'], 'sent': now, 'peer': who, 'kind': 'person_invite', 'text': '', 'asked': t}
+                s.inflight = {'id': request['id'], 'sent': now, 'peer': who, 'kind': 'person_invite', 'text': '',
+                              'asked': t, 'channel': channel}
                 return request
-        for who, c in self.talks.items():
+        for who, c in (item for talks in self.channels.values() for item in talks.items()):
             if c['due'] is None or now < c['due']:
                 continue
             if now - c['t'] > FORGET_S:
                 c['due'] = None
                 continue
-            text = next(x['text'] for x in reversed(c['lines']) if x['speaker'] == who)
+            text = next((x['text'] for x in reversed(c['lines']) if x['speaker'] == who), None)
+            if not text:
+                c['due'] = None
+                continue
+            inviting = self._inviting(who, c['channel'])
             if s.talker and not s.gpu_busy:
                 if s.talker.busy():
                     continue  # one draft at a time
                 relation = {**(s.relations.summary(who) if s.relations else {}), **(s.memories.about(who) if s.memories else {})}
                 relation.pop('recently_said_by_them', None)
                 try:
-                    s.talker.request(who, self.facts(who, now, text), relation, c['lines'], last=False, person=True)
+                    s.talker.request(who, self.facts(who, now, text, c['channel']), relation, c['lines'], last=False, person=True)
                     c['due'] = None
-                    self.draft = {'who': who, 'text': text, 'invite': who in self.invite}
+                    self.draft = {'who': who, 'text': text, 'invite': inviting, 'channel': c['channel'], 'conversation': c}
                     return None
                 except (RuntimeError, ValueError, BufferError):
                     pass  # the model is unavailable: a plain answer
             c['due'] = None
             s.stats['person_plain'] = s.stats.get('person_plain', 0) + 1
-            return self._say(who, plain_reply(who, text, who in self.invite), c['channel'], now)
+            return self._say(who, plain_reply(who, text, inviting), c['channel'], now)
         for who, at in list(self.thank.items()):
             if now >= at:
                 del self.thank[who]
                 return self._say(who, f'Thanks, {who}!', 'party' if s._party_peer(who) else 'public', now)
         for who, at in list(self.greet.items()):
-            if who not in s.present or now - at > 20:
+            if who not in s.present or now - at > 20 or not self._can_greet(who, now):
                 del self.greet[who]
             elif now >= at:
                 del self.greet[who]
@@ -235,7 +294,7 @@ class People:
                 return self._say(who, text, 'public', now, 'person_greet')
         return None
 
-    def facts(self, who, now, text=''):
+    def facts(self, who, now, text='', channel='public'):
         """What this bot may tell a person: its own state, plans and experience."""
         s = self.s
         out = s.facts()
@@ -248,7 +307,7 @@ class People:
         if party.get('joined'):
             out['my_party'] = {'leader': party.get('leader'), 'members': [m for m in party.get('members', ()) if m != s.me],
                                'online': [m for m in party.get('online', ()) if m != s.me], 'they_are_in_it': s.in_party(who)}
-            if who in self.invite:
+            if self._inviting(who, channel):
                 out['i_am_sending_them_a_party_invite_now'] = True
         if s.memories:
             out['my_companions'] = {p: s.memories.about(p) if re.search(rf'\b{re.escape(p)}\b', text, re.I) else s.memories.opinion(p)

@@ -122,10 +122,12 @@ sub say {
         return 'whisper needs a name' unless $to =~ $NAME && $to !~ /^\s|\s$/;
     }
     return 'party chat without a party' if $req->{channel} eq 'party' && !joined();
+    return 'party changed' if $req->{channel} eq 'party' && defined $req->{party}
+        && ($char->{party}{name} // '') ne $req->{party};
     # Public chat reaches only nearby players: a peer at the edge of the view would not hear it.
     if (defined $req->{near}) { my $error = peer_error($req->{near}); return $error if $error }
     return ('', sub { Misc::sendMessage($messageSender, $CHANNEL{$req->{channel}}, $text, $req->{to}) },
-        channel => $req->{channel}, to => $req->{to} // '', text => $text);
+        channel => $req->{channel}, to => $req->{to} // '', text => $req->{channel} eq 'whisper' ? '' : $text);
 }
 
 sub party_create {
