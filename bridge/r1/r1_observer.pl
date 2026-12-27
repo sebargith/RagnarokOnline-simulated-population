@@ -28,6 +28,13 @@ $hooks = Plugins::addHooks(
     ['packet/party_location', sub { observe_member($_[1], 'pos') }],
     ['packet/party_join', sub { observe_member($_[1], 'pos') }],
     ['packet/party_hp_info', sub { observe_member($_[1], 'hp') }],
+    ['packet/party_dead', sub {
+        my $id = $_[1]{ID};
+        my $m = local_member($id) or return;
+        my $view = member_view($id);
+        event(ally_died => {name => $m->{name}, map => map_name()})
+            if $_[1]{isDead} && $view->{source} eq 'visible' && defined $view->{distance} && $view->{distance} <= NEAR;
+    }],
     ['packet/party_leave', sub { prune_members() }],
     ['party_users_info_ready', sub { prune_members(); event(party_refresh => {map => map_name(),
         tracked => scalar keys %seen}) if in_game() }],
@@ -166,6 +173,20 @@ sub party_near {
     return scalar grep { member_view($_)->{near} } keys %{$char->{party}{users} || {}};
 }
 
+# Social proximity includes visitors. Do not disclose unseen party members as witnesses.
+sub nearby {
+    my $me = current_pos($char);
+    my %near;
+    return {} unless $me && $playersList;
+    for my $p (@{$playersList->getItems}) {
+        my $name = $p->{name};
+        next unless defined $name && length $name && $name !~ /^Unknown(?: #\d+)?$/ && !$p->{dead};
+        my $d = distance($me, scalar current_pos($p));
+        $near{$name} = 0 + sprintf('%.1f', $d) if defined $d && $d <= NEAR;
+    }
+    return \%near;
+}
+
 # Other party members online on this map (the server's view of the party).
 sub party_here { return scalar @{party_names()} }
 sub party_names {
@@ -216,6 +237,7 @@ sub sample {
     my $pos = $char->{pos};
     return {connected => 1, map => map_name(), x => 0 + $char->{pos_to}{x}, y => 0 + $char->{pos_to}{y},
      (valid_pos($pos) ? (origin_x => int($pos->{x}), origin_y => int($pos->{y})) : ()), party_near => party_near(),
+     nearby => nearby(),
      hp => 0 + ($char->{hp} // 0), hp_max => 0 + ($char->{hp_max} // 0),
      sp => 0 + ($char->{sp} // 0), sp_max => 0 + ($char->{sp_max} // 0), party_hp => party_hp(), party_here => party_here(), party_names => party_names(), skills => skills(), dead => $char->{dead} ? 1 : 0,
      sitting => $char->{sitting} ? 1 : 0, zeny => zeny(), weight => 0 + ($char->{weight} // 0),

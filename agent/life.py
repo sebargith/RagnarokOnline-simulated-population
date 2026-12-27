@@ -162,7 +162,7 @@ class Life:
         sitting = bool(self.out and self.out['phase'] == 'there')
         if sitting:
             st['fatigue'] = max(0, st['fatigue'] - dt / 240)
-            if e.get('party_here'):
+            if e.get('nearby') or e.get('party_near'):
                 st['company'] = max(0, st['company'] - dt / 180)
         elif not e.get('dead'):
             st['fatigue'] += self.speed * dt / self.stamina

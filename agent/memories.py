@@ -14,7 +14,7 @@ import time
 import zlib
 from pathlib import Path
 
-from agent.callouts import healed_by_line, monster_names
+from agent.callouts import monster_names
 from agent.life import trait
 
 NEAR_DEATH = .5      # a heal below this share of HP is remembered as being saved
@@ -28,7 +28,6 @@ AGAIN_S = 7 * 86400  # a standing opinion may be said again to the same listener
 FRIEND, LIKE, COLD = .5, .2, -.15
 LONG_ABSENCE_S = 20 * 3600
 GAP = {'saved': 600, 'helped': 600, 'gift': 30, 'gave': 30, 'fell': 120, 'died': 30, 'level': 0, 'refused': 6 * 3600}
-DOWN = ("I'm down.", 'Got me, I am down.')
 DECLINE_RE = re.compile(r"^Sorry, I can't spare .+ now\.$")
 HEAL = 28
 
@@ -122,7 +121,7 @@ class Memories:
             else:
                 self.near.pop(e['name'], None)
         elif kind in ('map', 'disconnected', 'in_game'):
-            self.near = {}
+            self.near, self.s, self.hit, self.asked = {}, None, None, 0
         elif kind == 'kill':
             self._map(e.get('map') or (self.s or {}).get('map'))['kills'] += 1
         elif kind == 'hurt' and e.get('who') == 'me' and e.get('damage', 0) >= SCARE * (e.get('hp_max') or 1e9):
@@ -135,15 +134,17 @@ class Memories:
             if mob:
                 self._mob(mob)['deaths'] += 1
             self._map(e.get('map'))['deaths'] += 1
-            for peer in self._company():
+            for peer in self._company(e):
                 self._moment('died', peer, t, map=e.get('map'), mob=mob)
+        elif kind == 'ally_died' and e.get('name') and self._known(e['name']):
+            self._moment('fell', e['name'], t, .03 * self.warm, map=e.get('map'))
         elif kind == 'skill' and e.get('skill_id') == HEAL and e.get('player') not in (None, '?', self.me):
             hp = ((self.s or {}).get('party_hp') or {}).get(e['player'])
-            if hp and hp[0] < NEAR_DEATH * hp[1]:
+            if hp and 0 <= t - self.s['t'] <= 10 and 0 < hp[0] < NEAR_DEATH * hp[1]:
                 self._moment('helped', e['player'], t, .04 * self.warm)
         elif kind == 'healed' and e.get('skill') == HEAL and e.get('by'):
             s = self.s or {}
-            if s.get('hp', 1) < NEAR_DEATH * (s.get('hp_max') or 1):
+            if s and 0 <= t - s['t'] <= 10 and 0 < s.get('hp', 0) < NEAR_DEATH * (s.get('hp_max') or 0):
                 self._moment('saved', e['by'], t, .2 * self.grateful, map=s.get('map'))
         elif kind == 'act_done' and e.get('action') in ('deal_receive', 'deal_give') and e.get('peer') and not e.get('zeny'):
             got = e['action'] == 'deal_receive'
@@ -159,12 +160,8 @@ class Memories:
                 self.save()
 
     def _heard(self, peer, text, t):
-        s = self.s or {}
-        if healed_by_line(text) == self.me and s.get('hp', 1) < NEAR_DEATH * (s.get('hp_max') or 1):
-            self._moment('saved', peer, t, .2 * self.grateful, map=s.get('map'))
-        elif text in DOWN and peer in self._company():
-            self._moment('fell', peer, t, .03 * self.warm, map=s.get('map'))
-        elif DECLINE_RE.match(text) and 0 <= t - self.asked < 60:
+        # A refusal is a speech act. A reported heal or death needs a separate game event.
+        if self.asked and DECLINE_RE.match(text) and 0 <= t - self.asked < 60:
             self._moment('refused', peer, t, -.04 * self.grudge)
 
     def _sample(self, e, t):
@@ -175,17 +172,23 @@ class Memories:
                 self._moment('level', peer, t, .05 * self.warm, n=base, map=e.get('map'))
         self.state['base'] = base or self.state['base']
         dt = t - s['t'] if s else 0
-        if 0 < dt <= 15 and not e.get('dead'):
+        if 0 < dt <= 15 and not e.get('dead') and not s.get('dead') and s.get('map') == e.get('map'):
             self._map(e.get('map'))['minutes'] += dt / 60
             for peer in self._company():
+                if 'nearby' in s and peer not in s['nearby']:
+                    continue
+                if 'nearby' not in s and self.near.get(peer, t) > s['t']:
+                    continue
                 p = self._peer(peer)
                 p['met'] = t
                 p['minutes'] += dt / 60
+                p['observed_minutes'] = p.get('observed_minutes', 0) + dt / 60
                 self._bond(p, .1 * self.warm * dt / 3600, t)
 
-    def _company(self):
-        """Who is beside this bot: in view, or in its party on this map."""
-        return sorted({n for n in (*self.near, *((self.s or {}).get('party_names') or ())) if self._known(n)})
+    def _company(self, sample=None):
+        """A direct sighting only. Legacy logs have appear/leave events, without distances."""
+        names = (sample or self.s or {}).get('nearby', self.near)
+        return sorted(n for n in names if self._known(n))
 
     def _known(self, name):
         return name != self.me and name in self.state['peers']
@@ -210,7 +213,10 @@ class Memories:
         p = self._peer(peer)
         self._bond(p, change, t)
         p['saved'] += kind == 'saved'
-        self.state['moments'].append({'kind': kind, 'peer': peer, 't': t, **{k: v for k, v in facts.items() if v is not None}})
+        if kind == 'saved':
+            p['observed_saves'] = p.get('observed_saves', 0) + 1
+        self.state['moments'].append({'kind': kind, 'peer': peer, 't': t, 'source': 'chat' if kind == 'refused' else 'event',
+                                      **{k: v for k, v in facts.items() if v is not None}})
 
     def meet(self, name, t):
         """A person it has talked with: from now on remembered like anyone else."""
@@ -248,17 +254,17 @@ class Memories:
         for m in st['moments']:
             age = now - m['t']
             ago = when(age, now)
-            if m['peer'] == peer and m['kind'] in SAY and ago and age < OLD_S:
+            if m.get('source') == 'event' and m['peer'] == peer and m['kind'] in SAY and ago and age < OLD_S:
                 facts = {**m, 'when': ago, 'item': self.items.get(m.get('item'))}
                 if m['kind'] != 'gift' or facts['item']:
                     weight = {'saved': 3, 'died': 3, 'fell': 2, 'gift': 2, 'level': 2}[m['kind']]
                     out.append((weight - age / OLD_S, f"{m['kind']}|{peer}|{int(m['t'])}", m['kind'], facts))
         for third, p in st['peers'].items():
-            if third != peer and p['saved'] >= 3:
-                out.append((1.5, f'healer|{peer}|{third}', 'healer', {'third': third, 'n': p['saved']}))
+            if third != peer and p.get('observed_saves', 0) >= 3:
+                out.append((1.5, f'healer|{peer}|{third}', 'healer', {'third': third, 'n': p['observed_saves']}))
         p = st['peers'].get(peer) or {}
-        if p.get('minutes', 0) >= 180:
-            out.append((1.2, f'hours|{peer}', 'hours', {'n': int(p['minutes'] / 60)}))
+        if p.get('observed_minutes', 0) >= 180:
+            out.append((1.2, f'hours|{peer}', 'hours', {'n': int(p['observed_minutes'] / 60)}))
         for name, m in st['maps'].items():
             if '_fild' in name or '_dun' in name:
                 if m['deaths'] >= 2:
@@ -307,7 +313,8 @@ class Memories:
         now, out = self.clock(), []
         for m in reversed(self.state['moments']):
             ago = when(now - m['t'], now)
-            if m['peer'] == peer and m['kind'] in SAY and ago and (m['kind'] != 'gift' or m.get('item') in self.items):
+            if (m.get('source') == 'event' and m['peer'] == peer and m['kind'] in SAY and ago
+                    and (m['kind'] != 'gift' or m.get('item') in self.items)):
                 out.append({'saved': 'they healed me when I was nearly dead', 'gift': f"they gave me {self.items.get(m.get('item'))}",
                             'fell': 'they died near me', 'died': 'I died near them',
                             'level': f"I reached base level {m.get('n')} beside them"}[m['kind']]
