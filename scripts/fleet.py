@@ -83,6 +83,42 @@ def open_deals(runtime, bot):
         db.close()
 
 
+def recorded_review(runtime, report):
+    """Rebuild diagnostics from the original time window. No clients, service checks or file writes."""
+    start, end = report['began'], report['ended']
+    bots = report['bots']
+    if end <= start or not bots or any(b not in run_r1.CHARACTERS for b in bots):
+        raise ValueError('invalid recorded fleet or session window')
+    by_bot, coverage = {}, {}
+    for bot in bots:
+        observer = bot_dir(runtime, bot)/'observer'
+        events = []
+        # Rotation timestamps mark when a file stopped receiving events.
+        archives = sorted(p for p in observer.glob('events-*.jsonl')
+                          if p.stem[7:].isdigit() and int(p.stem[7:]) + 1 >= start)
+        for path in [*archives, observer/'events.jsonl']:
+            if not path.is_file():
+                continue
+            with path.open(encoding='utf-8', errors='replace') as lines:
+                for line in lines:
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue
+                    if (isinstance(e, dict) and isinstance(e.get('t'), (int, float))
+                            and start <= e['t'] <= end and e.get('type') and e['type'] != 'chat'):
+                        events.append(e)
+            if path.stem.startswith('events-') and int(path.stem[7:]) > end:
+                break
+        events.sort(key=lambda e: e['t'])
+        by_bot[bot] = events
+        samples = [e['t'] for e in events if e['type'] == 'sample' and e.get('connected')]
+        coverage[bot] = {'samples': len(samples), 'first': samples[0] if samples else None,
+                         'last': samples[-1] if samples else None}
+    return {'began': start, 'ended': end, 'coverage': coverage,
+            'session_review': review_fleet(by_bot, {b: run_r1.CHARACTERS[b]['name'] for b in bots})}
+
+
 def step(runtime, bot, command, *extra):
     r = subprocess.run(BASE + [command, '--runtime', str(runtime), '--character', bot, *extra],
                        capture_output=True, text=True, timeout=180, cwd=ROOT)
@@ -198,7 +234,8 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('command', choices=('run', 'stop'))
+    ap.add_argument('command', choices=('run', 'stop', 'review'))
+    ap.add_argument('--report', type=Path, help='for review only, the original fleet JSON report')
     ap.add_argument('--runtime', required=True, type=Path)
     ap.add_argument('--bots', default=','.join(run_r1.CHARACTERS), help='comma-separated characters (default: all)')
     ap.add_argument('--seconds', type=int, default=1800)
@@ -206,6 +243,17 @@ def main():
     ap.add_argument('--ram-min-gib', type=float, default=0.5)
     ap.add_argument('--out', type=Path)
     args = ap.parse_args()
+    if args.command == 'review':
+        if not args.report or args.out:
+            ap.error('review requires --report and writes only to stdout')
+        try:
+            review = recorded_review(args.runtime.resolve(), json.loads(args.report.read_text(encoding='utf-8')))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            ap.error(str(error))
+        print(json.dumps(review, indent=1, ensure_ascii=False))
+        return 0 if all(row['samples'] for row in review['coverage'].values()) else 1
+    if args.report:
+        ap.error('--report is only used with review')
     bots = args.bots.split(',')
     unknown = [b for b in bots if b not in run_r1.CHARACTERS]
     if unknown or len(set(bots)) < len(bots):
