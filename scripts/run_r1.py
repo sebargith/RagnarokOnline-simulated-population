@@ -1091,16 +1091,17 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
         choice.life, choice.memories = getattr(social, 'life', None), getattr(social, 'memories', None)
 
     def request_reload(name, trigger, result, **extra):
-        """The single sync point: the profile is written; ask r1_reload to apply it and
-        remember the lockMap it must report."""
+        """Request a refit and retain the expected state until OpenKore acknowledges it."""
         nonlocal pending
         # Match the actual mon_control entries in r1_reload, including the default rule.
         rows = {'all': '0 0', **{str(k): ' '.join(v[0].split()[:2]) for k, v in result['mon'].items()}}
         rules = hashlib.sha256(''.join(f'{k} {rows[k]}\n' for k in sorted(rows)).encode('ascii')).hexdigest()
-        pending = (f'{name}-{time.time_ns()}', time.time(), result['config'].get('lockMap'),
-                   int(result['config'].get('r1_team', 0)), result['me'].get('wary', []), rules)
-        m1.write(p['observer']/'reload.request', pending[0])
-        refit_log.append({'t': time.time(), 'id': pending[0], 'trigger': trigger, **extra})
+        expected = {'lockMap': result['config'].get('lockMap'), 'team': int(result['config'].get('r1_team', 0)),
+                    'combat_rules': rules}
+        pending = {'id': f'{name}-{time.time_ns()}', 'sent': time.time(), 'expected': expected,
+                   'wary': result['me'].get('wary', [])}
+        m1.write(p['observer']/'reload.request', pending['id'])
+        refit_log.append({'t': time.time(), 'id': pending['id'], 'trigger': trigger, 'expected': expected, **extra})
 
     try:
         while time.time() - started < seconds:
@@ -1308,21 +1309,21 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                                        classes={k: sum(1 for v in result['kinds'].values() if v == k)
                                                 for k in ('viable', 'spare', 'aggressive', 'threat')})
             if pending:
-                done = [e for e in events if e['type'] == 'reloaded' and e['id'] == pending[0]]
-                if done and not done[-1]['ok']:
+                done = next((e for e in reversed(events) if e['type'] == 'reloaded' and e['id'] == pending['id']), None)
+                if done and not done['ok']:
                     reason = 'reload_failed'; break
-                # OpenKore's reload reports success even when it kept the old config
-                # (a malformed file is only printed): the applied lockMap must be the generated one.
-                if done and (done[-1].get('lockMap') != pending[2] or done[-1].get('team') != pending[3]
-                             or done[-1].get('combat_rules') != pending[5]):
-                    reason = 'reload_not_applied'; break
                 if done:
-                    team_loaded, wary_loaded, team_refit_t = pending[3], pending[4], time.time()
+                    # parseReload can report success while retaining old rules.
+                    mismatch = [k for k, v in pending['expected'].items() if done.get(k) != v]
+                    if mismatch:
+                        refit_log.append({'t': time.time(), 'id': pending['id'], 'mismatch': mismatch})
+                        reason = 'reload_not_applied'; break
+                    team_loaded, wary_loaded, team_refit_t = done['team'], pending['wary'], time.time()
                     pending = None
                 elif samples and SUPPLY_AI & set(samples[-1].get('ai', [])):
                     # r1_reload waits for a buy/sell/storage sequence to end: the wait starts after it.
-                    pending = (pending[0], time.time(), *pending[2:])
-                elif time.time() - pending[1] > RELOAD_CONFIRM_S:
+                    pending['sent'] = time.time()
+                elif time.time() - pending['sent'] > RELOAD_CONFIRM_S:
                     reason = 'reload_unconfirmed'; break
             # Over the kept window only; its first minute lacks context (a trade before it), already checked earlier.
             bad = [u for u in summarize(events, lock, started)['unexpected'] if u['kind'] != 'inventory_loss'
