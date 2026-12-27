@@ -102,7 +102,7 @@ def me_of(character, equipment):
             'inventory': [{'equipped': True, 'name_id': i} for i in character['equipped']],
             'level': character['level'], 'hp_max': character['hp_max']}
     me = hunting.profile(snap, equipment)
-    # R5: each party member hunting on the same field (observed) adds half a fighter, so fights are shorter.
+    # Only directly visible allies within range can shorten fights on the current hunt field.
     me['atk'] = int(me['atk'] * (1 + TEAM_SHARE * min(character.get('team', 0), TEAM_MAX)))
     me['wary'] = character.get('wary', ())  # monsters it has learned to leave alone (agent/lessons.py)
     return me
@@ -159,12 +159,18 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
     inside that box of the hunt field, so two bots stay within sight of each other. Without x/y it only
     pins the hunt field (both bots on the same field, hunting it as usual)."""
     monsters, fields = tables['monsters'], tables['fields']['fields']
-    me = me_of(policy['character'], tables['equipment'])
+    character = policy['character']
+    hunt = next((r['do']['hunt']['field'] for r in policy['rules'] if 'hunt' in r['do']), None)
+    team = min(character.get('team', 0), TEAM_MAX) if hunt and not goto and character.get('support_map') == hunt else 0
+    me = me_of({**character, 'team': team}, tables['equipment'])
     exp_min = max([r.get('requires', {}).get('base_exp_at_least', 0) for r in policy['rules']])
     kinds = classify(monsters, tables['summoners'], me, exp_min)
+    solo = me_of({**character, 'team': 0}, tables['equipment']) if team else me
+    route_kinds = classify(monsters, tables['summoners'], solo, exp_min) if team else kinds
     config, blocks, mon, items, weights, gaps, mapping = dict(BASE), [], {}, {}, {}, [], {}
     columns = {'viable': [1, 0], 'spare': [0, 0], 'aggressive': [0, 0], 'threat': [0, 0]}
     lock, gear_decision = None, None
+    config['r1_team'] = str(team)
 
     def emit(rule, **keys):
         config.update(keys)
@@ -195,7 +201,7 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
             for name in sorted(fields):
                 if name in SUPPLY_MAPS or name == lock:
                     continue
-                if hostile(fields[name], monsters, kinds) & wanted:
+                if hostile(fields[name], monsters, route_kinds) & wanted:
                     weights[name] = int(do['avoid_map'])
             for name in active_danger(danger, policy['character']['level']['base']):
                 if name not in SUPPLY_MAPS and name != lock:
@@ -348,8 +354,8 @@ def translate(policy, tables, danger=None, goto=None, meet=None):
 
     # The hunt field is checked only when it is hunted: with goto the character goes
     # to goto and stays there, so a death on the field must not block the approach.
-    if not goto and lock and hostile(fields[lock], monsters, kinds):
-        raise ValueError(f'hunt field {lock} is hostile: {sorted(hostile(fields[lock], monsters, kinds))}')
+    if not goto and lock and hostile(fields[lock], monsters, route_kinds):
+        raise ValueError(f'hunt field {lock} is hostile: {sorted(hostile(fields[lock], monsters, route_kinds))}')
     if not goto and lock in active_danger(danger, policy['character']['level']['base']):
         raise ValueError(f'hunt field {lock} is dangerous: died there')
     if meet and not goto:
@@ -401,7 +407,8 @@ def field_options(policy, tables, danger=None, current=None, history=None, limit
     beat. Best `limit` (None: all) by score, plus the current and the preferred field when they still pass.
     Reachability on foot inside each map is OpenKore's (portalsLOS)."""
     monsters, fields = tables['monsters'], tables['fields']['fields']
-    me = me_of(policy['character'], tables['equipment'])
+    # An ally seen here has not necessarily agreed to travel or arrived at a destination.
+    me = me_of({**policy['character'], 'team': 0}, tables['equipment'])
     kinds = classify(monsters, tables['summoners'], me, 1)
     wanted = {'boss', 'summoner', 'rare_threat'}
     dangerous = set(active_danger(danger, policy['character']['level']['base']))

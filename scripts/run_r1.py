@@ -31,6 +31,7 @@ map is avoided for a few levels.
 import argparse
 import ctypes
 import ctypes.wintypes as wt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -84,8 +85,7 @@ GEAR_REFIT_S = 120  # at most one gear-only refit per this many seconds
 # A level-up within this long of arriving on a field that is still a validated (not dangerous) option keeps it,
 # without asking the planner: a novice levels every few minutes and moving each time cost 20 % of the time (R5).
 MIN_STAY_S = 1200
-TOGETHER_S = 180  # on the field this long, only members really seen there count as company
-TEAM_HOLD_S, TEAM_REFIT_S = 60, 20  # R5: party strength on the field (team_of); least time between two refits for it
+TEAM_FRESH_S, TEAM_REFIT_S = 10, 20  # two observer intervals; only increases can wait for a refit
 KEEP_SHARE = .9    # without the planner: keep the current field while it scores at least this share of the best
 SPREAD_SHARE = .95 # else pick among options this close to the best, by identity, so bots spread over maps
 EXPLORE_SHARE = .80  # after a full stint, an explorer accepts slower progress for a new, no riskier field
@@ -307,15 +307,20 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
     if policy['identity'] != NAME:
         raise ValueError(f'policy is for {policy["identity"]}, not {NAME}')
     if character:
-        policy['character'] = character
+        policy['character'] = dict(character)
+        if goto or character.get('support_map') != hunt_rule(policy)['do']['hunt']['field']:
+            policy['character'].pop('team', None)
+            policy['character'].pop('support_map', None)
     else:
         policy['character'].pop('team', None)  # a session starts alone until the party is seen on the field
+        policy['character'].pop('support_map', None)
         c = policy['character']
         c['wary'] = Lessons(p['lessons'], NAME).wary(c['level']['base'], c['hp_max'])
     result = build_r1_profile.translate(policy, build_r1_profile.load_tables(), load(p['danger'], {}), goto,
                                         active_meet(runtime))
     p['base'].mkdir(parents=True, exist_ok=True)
-    m1.write(p['effective'], json.dumps(policy, indent=1, ensure_ascii=False))
+    writing = p['base']/'profile.incomplete'
+    m1.write(writing, 'regenerate before starting')
     if result.get('gear'):  # docs/PROGRESSION_ECONOMY.md E2: every gear decision with its facts
         with p['gear'].open('a', encoding='utf-8') as f:
             f.write(json.dumps({'t': time.time(), **result['gear']}) + '\n')
@@ -327,7 +332,9 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
     p['observer'].mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         m1.write(p['profile']/name, text)
+    m1.write(p['effective'], json.dumps(policy, indent=1, ensure_ascii=False))
     if character:
+        writing.unlink()
         return result
     for name in ('servers.txt', 'timeouts.txt'):
         shutil.copyfile(template/name, p['profile']/name)
@@ -341,6 +348,7 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
     report = {'mapping': result['mapping'], 'gaps': result['gaps'],
               'avoided_maps': sorted(k for k in result['weights'] if k not in build_r1_profile.TRANSPORT_WEIGHTS)}
     m1.write(p['base']/'profile-report.json', json.dumps(report, indent=1, default=str))
+    writing.unlink()
     print(f'R1 profile ready: {p["profile"]} (gaps: {[g["rule"] for g in result["gaps"]]})')
     return result
 
@@ -368,7 +376,7 @@ class FieldChoice:
         for name, h in (history or {}).items():
             row = stored.setdefault(name, {'kills': 0, 'hunt_s': 0})
             row['kills'] += h['kills']; row['hunt_s'] += h['hunt_s']
-        prefer = self.prefer() if self.prefer else None
+        prefer = self.prefer() if self.prefer and why != 'party_left' else None
         options = build_r1_profile.field_options(policy, build_r1_profile.load_tables(), load(p['danger'], {}),
                                                  current, stored, prefer=prefer)
         if not options:
@@ -392,7 +400,7 @@ class FieldChoice:
         self.pending = {'why': why, 'options': options, 'current': keep, 'previous': current, 'history': stored,
                         'history_until': history_until or time.time(), 'facts': facts, 't': time.time(),
                         'since': since, 'stay': stay, 'maps': maps}
-        if self.planner and not stay:
+        if self.planner and not stay and why != 'party_left':
             self.planner.request(facts, options, keep, temperament(NAME), why)
         return self.pending
 
@@ -401,13 +409,17 @@ class FieldChoice:
         q = self.pending
         if not q:
             return None
-        if q.get('stay'):
+        if q['why'] == 'party_left':
+            result = {'status': 'local', 'reason': 'support lost'}
+        elif q.get('stay'):
             result = {'status': 'kept', 'reason': 'min_stay'}
         else:
             result = self.planner.poll() if self.planner else {'status': 'local', 'reason': 'no_planner'}
         if result is None:
             return None
         self.pending = None
+        if q.get('obsolete'):
+            return None  # a local safety decision superseded this request
         ids = [o['field_id'] for o in q['options']]
         # Left alone where it is too dangerous without the party: nothing to keep.
         prefer = self.prefer() if self.prefer and q['why'] != 'party_left' else None
@@ -528,9 +540,18 @@ def facts_of(sample):
             **({'skills': sample['skills']} if 'skills' in sample else {})}
 
 
-def team_of(samples, now):
-    """Party members hunting on this map: rises at once, falls only after TEAM_HOLD_S without them."""
-    return max((s.get('party_here', 0) for s in samples if now - s['t'] <= TEAM_HOLD_S), default=0)
+def team_of(events, now):
+    """A single fresh sighting. A map transition or disconnect immediately invalidates it."""
+    for e in reversed(events):
+        if e['t'] > now:
+            continue
+        if now - e['t'] > TEAM_FRESH_S or e.get('type') in ('map', 'disconnected', 'in_game', 'died'):
+            return 0
+        if e.get('type', 'sample') == 'sample':
+            if not e.get('connected') or not e.get('map') or e.get('dead') or SUPPLY_AI.intersection(e.get('ai') or ()):
+                return 0
+            return min(e.get('party_near', 0), build_r1_profile.TEAM_MAX)
+    return 0
 
 
 def resources(pid=None, gpu=True):
@@ -599,6 +620,8 @@ def start(runtime):
     registry = m1.RUN/'processes.json'
     if registry.exists():
         raise RuntimeError('R1 registry exists; stop it first')
+    if (p['base']/'profile.incomplete').exists() or load(p['effective'], {}).get('character', {}).get('team'):
+        prepare(runtime)  # the previous session's companions have not been seen on this login
     rotate_events(p['events'])
     args = [m1.PERL/'perl/bin/perl.exe', f'-I{ROOT/"bridge/lib"}', 'openkore.pl',
             f'--control={p["profile"]};{m1.OK/"control"}', f'--tables={p["profile"]};{m1.OK/"tables"}',
@@ -721,15 +744,14 @@ def test_fixture(runtime, name):
 
 
 def own_field_ids(runtime, sample, team=0, policy_path=None):
-    """This bot's own validated hunt fields for its observed facts and with team members beside it (R4: a proposed
-    field must be one of them)."""
+    """Travel and party proposals must be viable for this character alone."""
     facts = facts_of(sample) if sample else None
     if not facts:
         return []
     p = paths(runtime)
     policy = effective_policy(runtime, policy_path)
     wary = Lessons(p['lessons'], NAME).wary(facts['level']['base'], facts['hp_max'])
-    policy['character'] = {**facts, 'team': team, 'wary': wary}
+    policy['character'] = {**facts, 'wary': wary}
     field = load(p['field'], {})
     options = build_r1_profile.field_options(policy, build_r1_profile.load_tables(), load(p['danger'], {}),
                                              field.get('field_id'), field.get('history', {}), limit=None)
@@ -1049,7 +1071,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     pending, refit_log, choice, deaths_seen = None, [], FieldChoice(runtime, service), 0  # positions in tail.total
     # Field history counts from the last decision's cut, so the tail of earlier legs counts too.
     since_decision = load(p['field'], {}).get('history_until') or started
-    died_since_choice, choice_facts, approach = False, None, None
+    died_since_choice, approach = False, None
     gear_tables = {k: v for k, v in build_r1_profile.load_tables().items()
                    if k in ('equipment', 'builds', 'size_fix', 'monsters', 'fields')}
     gear_loaded, gear_refit_t = last_gear_buy(p['gear']), 0
@@ -1058,7 +1080,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     skills_loaded = build_r1_profile.skill_handles(effective_policy(runtime, policy_path))
     team_loaded, team_refit_t, team_gone = 0, 0, False  # R5: party members the loaded profile counts on
     lessons, lessons_seen = Lessons(p['lessons'], NAME), 0
-    wary_loaded, arrived = (load(p['effective'], None) or policy)['character'].get('wary', []), None
+    wary_loaded = (load(p['effective'], None) or policy)['character'].get('wary', [])
     tail, gpu_last, gpu_t = EventTail(p['events'], started, EVENTS_WINDOW_S), None, -GPU_EVERY_S
     gpu_busy_s, gpu_busy_since = 0.0, None  # time over GPU_MAX: the chat model is off meanwhile
     social, social_seen, social_log = social_controller(runtime, tables=gear_tables, policy_path=policy_path), 0, []
@@ -1071,7 +1093,11 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
         """The single sync point: the profile is written; ask r1_reload to apply it and
         remember the lockMap it must report."""
         nonlocal pending
-        pending = (f'{name}-{int(time.time())}', time.time(), result['config'].get('lockMap'))
+        # Match the actual mon_control entries in r1_reload, including the default rule.
+        rows = {'all': '0 0', **{str(k): ' '.join(v[0].split()[:2]) for k, v in result['mon'].items()}}
+        rules = hashlib.sha256(''.join(f'{k} {rows[k]}\n' for k in sorted(rows)).encode('ascii')).hexdigest()
+        pending = (f'{name}-{time.time_ns()}', time.time(), result['config'].get('lockMap'),
+                   int(result['config'].get('r1_team', 0)), result['me'].get('wary', []), rules)
         m1.write(p['observer']/'reload.request', pending[0])
         refit_log.append({'t': time.time(), 'id': pending[0], 'trigger': trigger, **extra})
 
@@ -1117,7 +1143,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
             for d in died:
                 # A death marks its map as dangerous and asks for a new field decision.
                 level = (d.get('level') or {}).get('base') or refit_level
-                team = max(d.get('party_here', 0), team_of([e for e in events if e['type'] == 'sample'], d['t']))
+                team = d.get('party_near', 0)
                 m1.write(p['danger'], json.dumps(build_r1_profile.record_death(load(p['danger'], {}), d.get('map'),
                                                                                level, d['t'], team), indent=1))
             died_since_choice = died_since_choice or bool(died)
@@ -1145,21 +1171,42 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 base = s['level']['base']
                 if base > refit_level:
                     why = why or 'level_up'
-                facts, team = facts_of(s), team_of(samples, time.time())
-                # On the way (or just arrived) the party that shares this field counts as if it were already there.
-                arrived = (arrived or time.time()) if s['map'] == current_field(runtime) else None
-                if social and (arrived is None or time.time() - arrived < TOGETHER_S):
-                    team = max(team, social.together())
+                facts = facts_of(s)
+                team = team_of(events, time.time()) if not approach and s['map'] == current_field(runtime) else 0
                 if facts and team:
-                    facts['team'] = team
+                    facts.update(team=team, support_map=s['map'])
                 wary = lessons.wary()
                 if facts:
                     facts['wary'] = wary
+                if team < team_loaded and not pending and not approach:
+                    # OpenKore is defensive until it confirms a profile that needs less support.
+                    if not facts:
+                        reason = 'missing_solo_facts'; break
+                    try:
+                        result = prepare(runtime, policy_path, facts)
+                    except ValueError as e:
+                        refit_log.append({'t': time.time(), 'trigger': 'party_left', 'error': str(e)})
+                        if choice.pending:
+                            # Finish draining an older planner request without applying its answer.
+                            choice.pending['obsolete'] = True
+                        solo = effective_policy(runtime, policy_path)
+                        solo['character'] = {**facts, 'team': 0}
+                        try:
+                            retreat = FieldChoice(runtime)
+                            retreat.start(solo, 'party_left')
+                            destination = retreat.poll()['field_id']
+                            result = prepare(runtime, policy_path, solo['character'])
+                        except ValueError as failure:
+                            refit_log.append({'t': time.time(), 'trigger': 'retreat', 'error': str(failure)})
+                            reason = 'no_safe_solo_field'; break
+                        request_reload(f'retreat-{base}', 'party_left', result, field=destination)
+                    else:
+                        request_reload(f'support-{base}', 'support_lost', result, team=team)
                 if why and facts and not pending and not choice.pending and not approach:
                     refit_level = max(refit_level, base)
                     policy = effective_policy(runtime, policy_path)
                     policy['character'] = facts
-                    died_since_choice, team_gone, choice_facts = False, False, facts
+                    died_since_choice, team_gone = False, False
                     cut = time.time()
                     try:
                         recent = ([e for e in events if e['t'] >= since_decision] if since_decision >= tail.start
@@ -1168,6 +1215,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                         since_decision = cut
                     except ValueError as e:  # no validated option: keep the loaded profile
                         refit_log.append({'t': time.time(), 'facts': facts, 'error': str(e)})
+                        if why == 'party_left':
+                            reason = 'no_safe_solo_field'; break
                 if (not why and facts and not pending and not choice.pending and not approach
                         and time.time() - gear_refit_t > GEAR_REFIT_S):
                     # Gear-only refit (e.g. after selling): same field, no planner request.
@@ -1212,7 +1261,6 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                             refit_log.append({'t': time.time(), 'trigger': 'party_plan', 'error': str(e)})
                             result = None
                         if result:
-                            team_loaded, wary_loaded, team_refit_t = team, wary, time.time()  # already in this profile
                             request_reload(f'plan-{base}', 'party_plan', result, field=plan['field'], agreed_with=plan['with'])
                 if (facts and (team != team_loaded or wary != wary_loaded) and time.time() - team_refit_t > TEAM_REFIT_S and not pending
                         and not choice.pending and not approach):
@@ -1220,7 +1268,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     # worth fighting change.
                     trigger = 'team' if team != team_loaded else 'lesson'
                     scared = set(wary) - set(wary_loaded)
-                    before, team_loaded, wary_loaded, team_refit_t = team_loaded, team, wary, time.time()
+                    before, team_refit_t = team_loaded, time.time()
                     try:
                         result = prepare(runtime, policy_path, facts)
                     except ValueError as e:
@@ -1239,15 +1287,17 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                         result = None
                     if result:
                         request_reload(f'meet-{base}', 'meet', result, meet=meet_now)
-                decided = choice.poll()
+                decided = choice.poll() if facts and not pending else None
                 if decided and social and decided['decision'] != 'party_plan' and decided['field_id'] != decided['previous']:
                     social.propose(decided['field_id'])  # R4: an own move to another map is offered to the party
                 if decided:
                     # Single sync point: regenerate from observed facts and the chosen field, then ask r1_reload.
                     try:
-                        result = prepare(runtime, policy_path, choice_facts)
+                        result = prepare(runtime, policy_path, facts)
                     except ValueError as e:
                         refit_log.append({'t': time.time(), 'field': decided['field_id'], 'error': str(e)})
+                        if decided['trigger'] == 'party_left':
+                            reason = 'solo_retreat_failed'; break
                         result = None
                     if result:
                         gear_loaded = ((result.get('gear') or {}).get('buy') or {}).get('id')
@@ -1261,13 +1311,15 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     reason = 'reload_failed'; break
                 # OpenKore's reload reports success even when it kept the old config
                 # (a malformed file is only printed): the applied lockMap must be the generated one.
-                if done and pending[2] and done[-1].get('lockMap') not in (None, pending[2]):
+                if done and (done[-1].get('lockMap') != pending[2] or done[-1].get('team') != pending[3]
+                             or done[-1].get('combat_rules') != pending[5]):
                     reason = 'reload_not_applied'; break
                 if done:
+                    team_loaded, wary_loaded, team_refit_t = pending[3], pending[4], time.time()
                     pending = None
                 elif samples and SUPPLY_AI & set(samples[-1].get('ai', [])):
                     # r1_reload waits for a buy/sell/storage sequence to end: the wait starts after it.
-                    pending = (pending[0], time.time(), pending[2])
+                    pending = (pending[0], time.time(), *pending[2:])
                 elif time.time() - pending[1] > RELOAD_CONFIRM_S:
                     reason = 'reload_unconfirmed'; break
             # Over the kept window only; its first minute lacks context (a trade before it), already checked earlier.

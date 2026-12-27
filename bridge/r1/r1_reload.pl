@@ -8,7 +8,8 @@ package R1Reload;
 use strict;
 use warnings;
 use Time::HiRes qw(time);
-use Globals qw(%config);
+use Globals qw(%config %mon_control);
+use Digest::SHA qw(sha256_hex);
 use Plugins;
 use Misc ();
 use AI ();
@@ -39,9 +40,14 @@ sub tick {
     return unless length $id;  # never answer a request without its id
     my $before = $config{lockMap} // '';
     my $ok = eval { Misc::parseReload(FILES); 1 };
+    my $error = $@;
+    R1Follow::profile_loaded() if $ok && R1Follow->can('profile_loaded');
     # A walk to the old field would first be finished (seen: two minutes through town); the next one is planned now.
     AI::clear(qw(move route mapRoute)) if ($config{lockMap} // '') ne $before;
-    R1Log::event(reloaded => {id => $id, ok => $ok ? 1 : 0, error => $ok ? '' : "$@",
+    my $rules = join '', map { join(' ', $_, @{$mon_control{$_}}{qw(attack_auto teleport_auto)}) . "\n" }
+        sort keys %mon_control;
+    R1Log::event(reloaded => {id => $id, ok => $ok ? 1 : 0, error => $ok ? '' : "$error",
+        team => 0 + ($config{r1_team} // 0), combat_rules => sha256_hex($rules),
         lockMap => $config{lockMap} // '', sell_weight => 0 + ($config{itemsMaxWeight_sellOrStore} // 0)});
 }
 

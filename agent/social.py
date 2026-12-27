@@ -406,7 +406,7 @@ class SocialController:
             # already hunting there, or on the way: nothing to say
             self.plan = {'field': h['field'], 'with': guide, 't': now, 'offline': None}
             return None
-        ids = self.field_ids(self.sample, len(self._battle_party())) if self.field_ids else ()
+        ids = self.field_ids(self.sample) if self.field_ids else ()
         if h['field'] in ids:
             return self._party_say('agree', guide, AGREE.format(field=h['field']), now, h)
         return self._party_say('stay', guide, STAY, now, h)
