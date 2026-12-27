@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:  # run as a script: make scripts.* and agent.* importable
     sys.path.insert(0, str(ROOT))
-from agent import observed  # noqa: E402  (after the sys.path line above)
+from agent import observed, session_review  # noqa: E402  (after the sys.path line above)
 DIRS = {'tarin': 'r1', 'nilo': 'r1-nilo', 'sela': 'r1-sela', 'lia': 'r1-lia', 'bram': 'r1-bram'}  # scripts/run_r1.py CHARACTERS
 NAMES = {'tarin': 'Tarin', 'nilo': 'Nilo', 'sela': 'Sela', 'lia': 'Lia', 'bram': 'Bram'}    # character names (CHARACTERS[...]['name'])
 FIRST_BYTES = 3 * 2**20  # first load: at most the tail of the file
@@ -123,44 +123,89 @@ def field(name):
     return None
 
 
+def new_session(previous, event):
+    return event.get('type') == 'in_game' and event['t'] - previous['t'] > SESSION_GAP_S
+
+
 def session(events):
     """Events of the latest session: from the last in_game that follows a gap (a new client start)."""
     start = 0
     for i, e in enumerate(events):
-        if e.get('type') == 'in_game' and (i == 0 or e['t'] - events[i - 1]['t'] > SESSION_GAP_S):
+        if i and new_session(events[i - 1], e):
             start = i
     return events[start:]
 
 
-def all_events(path):
+def session_events(path, start):
+    """Keep only the last two sessions. Next refresh starts at the current session's byte offset."""
+    previous, current = [], []
     if not path.exists():
-        return []
-    out = []
+        return 0, previous, current
     with path.open('rb') as f:
+        f.seek(start)
+        offset = start
         for line in f:
+            at = offset
+            offset += len(line)
+            if not line.endswith(b'\n'):
+                break
             try:
-                out.append(json.loads(line.decode('utf-8', errors='replace')))
+                event = json.loads(line.decode('utf-8', errors='replace'))
             except ValueError:
                 continue
-    return out
+            if not isinstance(event, dict) or 'type' not in event or 't' not in event:
+                continue
+            if current and new_session(current[-1], event):
+                previous, current, start = current, [], at
+            current.append(event)
+    return start, previous, current
+
+
+def comparison(events):
+    """Summarize a finished session once, without retaining its events or using today's field."""
+    from scripts import run_r1
+    samples = [e for e in events if e['type'] == 'sample' and e.get('connected')]
+    if not samples:
+        return None
+    span = samples[-1]['t'] - samples[0]['t']
+    levels = [e['level'] for e in samples if e.get('level')]
+    kills = sum(e['type'] == 'kill' for e in events)
+    xp = run_r1.exp_gained(levels)['base']
+    return {'start': samples[0]['t'], 'span_s': round(span), 'kills_per_h': kills * 3600 / span if span > 0 else None,
+            'base_exp_per_h': xp * 3600 / span if span > 0 and levels else None,
+            'deaths': sum(e['type'] == 'died' for e in events)}
 
 
 class Stats:
     """Session statistics per character, recomputed only when its events changed."""
     def __init__(self):
-        self.cache, self.lock = {}, threading.Lock()
+        self.cache = {}
+        self.locks = {bot: threading.Lock() for bot in DIRS}
 
     def get(self, bot, base):
         path = base/'observer/events.jsonl'
-        key = (path.stat().st_size, path.stat().st_mtime) if path.exists() else None
-        with self.lock:
+        with self.locks[bot]:  # /bots and /stats can ask for the same character at once
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                self.cache.pop(bot, None)
+                return {'session': None}
+            key = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
             hit = self.cache.get(bot)
-            if hit and (hit[0] == key or time.time() - hit[1] < STATS_EVERY_S):
-                return hit[2]
-        out = compute_stats(session(all_events(path)), base)
-        with self.lock:
-            self.cache[bot] = (key, time.time(), out)
-        return out
+            start, baseline = 0, None
+            if hit:
+                old, updated, cursor, out = hit
+                if old == key:
+                    return out
+                if old[0] == key[0] and old[1] < key[1]:  # append, not rotation or truncation
+                    if time.monotonic() - updated < STATS_EVERY_S:
+                        return out
+                    start, baseline = cursor, out.get('previous')
+            start, previous, events = session_events(path, start)
+            out = compute_stats(events, base)
+            out['previous'] = comparison(previous) if previous else baseline
+            self.cache[bot] = (key, time.monotonic(), start, out)
+            return out
 
 
 def route(events, hunt, supply_ai, max_gap=15):
@@ -196,16 +241,16 @@ def route(events, hunt, supply_ai, max_gap=15):
 
 
 def compute_stats(events, base):
-    import sys
-    sys.path[:0] = [str(ROOT), str(ROOT/'scripts')]
-    import run_r1
+    from scripts import run_r1
     from agent import progress
     samples = [e for e in events if e.get('type') == 'sample' and e.get('connected')]
     if not samples:
         return {'session': None}
-    decision = base/'field.json'
-    lock = json.loads(decision.read_text(encoding='utf-8')).get('field_id') if decision.exists() else None
+    lock = read_record(base/'field.json').get('field_id')
     summary = run_r1.summarize(events, lock or samples[-1]['map'])
+    review = session_review.review_session(events, hunt_field=lock)
+    stalls = review['stationary']
+    longest = max(stalls, key=lambda span: span['seconds'], default={})
     hunt = {lock or samples[-1]['map']} | {e['lockMap'] for e in events if e.get('type') == 'reloaded' and e.get('ok')
                                            and e.get('lockMap') and e['lockMap'] not in run_r1.build_r1_profile.SUPPLY_MAPS}
     report = progress.report(events, tables()['equipment'], tables()['loot'], hunt)
@@ -219,6 +264,12 @@ def compute_stats(events, base):
         'zeny': {'start': first.get('zeny'), 'end': last.get('zeny')},
         'level': summary['level'], 'time_share_s': summary['time_share_s'], 'maps': summary['maps_visited'],
         'unexpected': len(summary['unexpected']) if 'unexpected' in summary else None},
+        'review': {'alerts': review['alerts'], 'follow_samples': review['follow_samples'],
+                   'follow_signals': review['follow_signals'],
+                   'speech': {k: review['speech'][k] for k in ('public_and_party', 'exact_repeats', 'repeated_greetings')},
+                   'stops': len(stalls), 'longest': {k: longest.get(k) for k in ('map', 'start', 'seconds')},
+                   'support_sent': sum(sum(players.values()) for players in summary['skills']['party_uses'].values()),
+                   'support_received': sum(e['type'] == 'healed' for e in events)},
         'by_monster': [{k: r.get(k) for k in ('name', 'name_id', 'kills', 'ttk_s_median', 'hits_per_kill',
                                               'miss_rate', 'dmg_taken_per_kill')}
                        for r in merge_monsters(report.get('by_monster', []))][:8],
@@ -249,15 +300,13 @@ def merge_monsters(rows):
 
 @lru_cache(maxsize=1)
 def tables():
-    import sys
-    sys.path[:0] = [str(ROOT), str(ROOT/'scripts')]
-    import build_r1_profile
+    from scripts import build_r1_profile
     return {'equipment': build_r1_profile.build_policy.load_equipment(),
             'loot': json.loads((ROOT/'config/p5-loot.json').read_text(encoding='utf-8'))['items']}
 
 
 def last_sample(path, tail=256 * 1024):
-    """The newest sample in the file and the time of its newest event, reading only the tail."""
+    """Latest sample in this connection and newest event time, reading only the tail."""
     if not path.exists():
         return None, None
     size = path.stat().st_size
@@ -270,9 +319,13 @@ def last_sample(path, tail=256 * 1024):
             e = json.loads(line.decode('utf-8', errors='replace'))
         except ValueError:
             continue
+        if not visible_event(e):
+            continue
         newest = newest or e.get('t')
-        if e.get('type') == 'sample' and e.get('connected'):
-            return e, newest
+        if e.get('type') in ('disconnected', 'in_game'):
+            break
+        if e.get('type') == 'sample':
+            return (e if e.get('connected') else None), newest
     return None, newest
 
 
@@ -282,16 +335,43 @@ def bots(runtime, stats):
         base = runtime/d
         s, newest = last_sample(base/'observer/events.jsonl')
         try:
-            sess = stats.get(bot, base)['session']
+            report = stats.get(bot, base)
         except Exception:  # statistics are optional for the list
-            sess = None
+            report = {}
+        sess = report.get('session')
         out.append({'bot': bot, 'name': bot.title(), 'registered': (base/'processes.json').exists(),
+                    'sample_t': s and s.get('t'), 'party_near': s and s.get('party_near'),
+                    'alerts': report.get('review', {}).get('alerts'),
                     'last_t': newest, 'map': s and s.get('map'), 'x': s and s.get('x'), 'y': s and s.get('y'),
                     'level': s and s.get('level'), 'job_id': s and s.get('job_id'),
                     'hp': s and s.get('hp'), 'hp_max': s and s.get('hp_max'), 'dead': s and s.get('dead'),
                     'session': sess and {k: sess[k] for k in ('span_s', 'kills', 'kills_per_h', 'base_exp_per_h',
                                                               'job_exp_per_h', 'deaths')}})
     return out
+
+
+def read_record(path):
+    try:
+        record = json.loads(path.read_text(encoding='utf-8'))
+        return record if isinstance(record, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def panel_state(base):
+    """Project only the chosen field, goal and local decision. No memories or planner context."""
+    field = read_record(base/'field.json')
+    life = read_record(base/'life.json')
+
+    def select(record, keys):
+        if not isinstance(record, dict):
+            return {}
+        return {k: record[k] for k in keys if k in record and isinstance(record[k], (str, int, float))}
+
+    return {'client_registered': (base/'processes.json').exists(),
+            'field': select(field, ('field_id', 'decision', 'reason', 'served_by', 't', 'trigger', 'previous')),
+            'goal': select(life.get('goal'), ('kind', 'n', 'item', 'price', 'reserve')),
+            'activity': select(life.get('activity'), ('kind', 'reason'))}
 
 
 def live(base):
@@ -452,11 +532,7 @@ def handler(runtime, pages, labels, first_bot, seen=None, game=None):
                 nxt, events = read_from(base/'observer/events.jsonl', offset)
                 self.send(json.dumps({'offset': nxt, 'events': events}))
             elif url.path == '/state':
-                chosen = base/'field.json'
-                decision = json.loads(chosen.read_text(encoding='utf-8')) if chosen.exists() else {}
-                self.send(json.dumps({'client_registered': (base/'processes.json').exists(),
-                                      'field': {k: decision.get(k) for k in ('field_id', 'decision', 'reason',
-                                                                             'served_by', 't', 'trigger')}}))
+                self.send(json.dumps(panel_state(base)))
             elif url.path == '/names':
                 self.send(json.dumps(labels))
             else:
