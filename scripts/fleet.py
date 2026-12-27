@@ -6,8 +6,10 @@ observes and stops them.
     python scripts/fleet.py stop --runtime <runtime>        # after an interrupted run
 """
 import argparse
+from datetime import datetime
 import json
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -25,6 +27,49 @@ BASE = [sys.executable, str(ROOT/'scripts/run_r1.py')]
 POLL_S, STATUS_S, STALE_S = 5, 60, 20  # a bot is in game while its newest sample is at most STALE_S old
 STAGGER_S = 5
 STOP_WAIT_S = 90
+WINDOW = re.compile(r'((?:[01][0-9]|2[0-3]):[0-5][0-9])-((?:[01][0-9]|2[0-3]):[0-5][0-9])')
+
+
+class ScheduleError(ValueError):
+    """Invalid schedule supplied before any clients were started."""
+
+
+def scheduled_bots(bots, schedule, local):
+    """Select once, before opening any bot directory. Daily local windows include the
+    opening minute and exclude the closing minute. The session still runs for --seconds.
+    """
+    if not isinstance(schedule, dict) or set(schedule) != {'max_starts', 'windows'}:
+        raise ScheduleError('schedule requires max_starts and windows')
+    limit, windows = schedule['max_starts'], schedule['windows']
+    if type(limit) is not int or not 1 <= limit <= 8:
+        raise ScheduleError('max_starts must be an integer from 1 to 8')
+    if not isinstance(windows, dict) or windows.keys() - run_r1.CHARACTERS.keys():
+        raise ScheduleError('windows must map registered bot ids to daily periods')
+    minute = local.strftime('%H:%M')
+    available = set()
+    for bot, periods in windows.items():
+        if not isinstance(periods, list):
+            raise ScheduleError(f'{bot} needs a list of HH:MM-HH:MM windows')
+        for period in periods:
+            match = isinstance(period, str) and WINDOW.fullmatch(period)
+            if not match or match[1] == match[2]:
+                raise ScheduleError(f'{bot} needs distinct start and end times in HH:MM-HH:MM')
+            start, end = match.groups()
+            inside = start <= minute < end if start < end else (minute >= start or minute < end)
+            if inside:
+                available.add(bot)
+    selected, deferred = [], {}
+    for bot in bots:
+        if not windows.get(bot):
+            deferred[bot] = 'no_windows'
+        elif bot not in available:
+            deferred[bot] = 'outside_window'
+        elif len(selected) >= limit:
+            deferred[bot] = 'max_starts'
+        else:
+            selected.append(bot)
+    return selected, {'local_time': local.isoformat(timespec='seconds'), 'max_starts': limit,
+                      'requested': bots, 'deferred': deferred}
 
 
 def bot_dir(runtime, bot):
@@ -102,6 +147,8 @@ def recorded_review(runtime, report):
     """Rebuild diagnostics from the original time window. No clients, service checks or file writes."""
     start, end = report['began'], report['ended']
     bots = report['bots']
+    if not bots and isinstance(report.get('schedule'), dict) and report['schedule'].get('deferred') and end >= start:
+        return {'began': start, 'ended': end, 'coverage': {}, 'session_review': {}, 'schedule': report['schedule']}
     if end <= start or not bots or any(b not in run_r1.CHARACTERS for b in bots):
         raise ValueError('invalid recorded fleet or session window')
     by_bot, coverage = {}, {}
@@ -178,14 +225,20 @@ def stop_model(process):
         subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)
 
 
-def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=False, first_jobs=None):
+def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=False, first_jobs=None, schedule=None):
+    began = time.time()
+    selection = None
+    if schedule is not None:
+        bots, selection = scheduled_bots(bots, schedule, datetime.fromtimestamp(began).astimezone())
+        print(json.dumps({'selected': bots, 'schedule': selection}), flush=True)
     taken = [b for b in bots if (bot_dir(runtime, b)/'processes.json').exists()]
     if taken:
         raise SystemExit(f'already registered: {taken}; run "fleet.py stop" first')
-    began = time.time()
     report = {'bots': bots, 'seconds': seconds, 'began': began, 'launch_s': {}, 'errors': []}
+    if selection is not None:
+        report['schedule'] = selection
     watchers, tails, summaries = {}, {}, {}
-    model = start_model()
+    model = start_model() if bots else None
     try:
         for bot in bots:
             base = bot_dir(runtime, bot)
@@ -239,7 +292,8 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=Fal
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:
         report['errors'].append(f'{type(e).__name__}: {e}')
     finally:
-        report['errors'] += stop_all(runtime, bots)
+        if bots:
+            report['errors'] += stop_all(runtime, bots)
         for w in watchers.values():
             try:
                 w.wait(timeout=STOP_WAIT_S)  # it writes its summary once its client is gone
@@ -276,6 +330,9 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=Fal
                                  'said': sum(1 for e in by_bot[b] if e['type'] == 'act_done' and e.get('action', 'say') == 'say')}
                              for b, s in each.items()}
     report['ended'] = time.time()
+    if not bots and out is None:
+        print(json.dumps(report), flush=True)
+        return report
     out = out or runtime/'shared'/f"fleet-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
     print(json.dumps({k: report.get(k) for k in ('all_in_game_share', 'parties', 'open_deals', 'alerts', 'errors')}
@@ -294,12 +351,15 @@ def main():
     ap.add_argument('--stagger', type=float, default=STAGGER_S, help='seconds between two logins')
     ap.add_argument('--ram-min-gib', type=float, default=0.5)
     ap.add_argument('--out', type=Path)
+    ap.add_argument('--schedule', type=Path, nargs='?', const=ROOT/'config/schedules.json', metavar='PATH',
+                    help='select bots at startup by local time (default file config/schedules.json). '
+                         'Closing a window never interrupts the session.')
     ap.add_argument('--recover-deals', action='store_true', help='verify interrupted exchanges before login')
     ap.add_argument('--first-job', action='append', default=[], metavar='BOT=CLASS',
                     help='opt in one bot to a checked first class, e.g. sela=Swordman (repeatable)')
     args = ap.parse_args()
-    if (args.recover_deals or args.first_job) and args.command != 'run':
-        ap.error('--recover-deals and --first-job are only used with run')
+    if (args.recover_deals or args.first_job or args.schedule) and args.command != 'run':
+        ap.error('--recover-deals, --first-job and --schedule are only used with run')
     if args.command == 'review':
         if not args.report or args.out:
             ap.error('review requires --report and writes only to stdout')
@@ -326,8 +386,20 @@ def main():
         errors = stop_all(runtime, bots)
         print(json.dumps({'errors': errors}))
         return 1 if errors else 0
-    return 1 if fleet(runtime, bots, args.seconds, args.stagger, args.ram_min_gib, args.out,
-                      recover=args.recover_deals, first_jobs=first_jobs)['errors'] else 0
+    schedule = None
+    if args.schedule:
+        try:
+            schedule = json.loads(args.schedule.read_text(encoding='utf-8'))
+            if not isinstance(schedule, dict):
+                raise ValueError('expected a schedule object')
+        except (OSError, ValueError) as error:
+            ap.error(str(error))
+    try:
+        report = fleet(runtime, bots, args.seconds, args.stagger, args.ram_min_gib, args.out,
+                       recover=args.recover_deals, first_jobs=first_jobs, schedule=schedule)
+    except ScheduleError as error:
+        ap.error(str(error))
+    return 1 if report['errors'] else 0
 
 
 if __name__ == '__main__':
