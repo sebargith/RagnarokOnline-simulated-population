@@ -1,10 +1,13 @@
 # Relevo — Ragnarok Agents
 Codex en codex/single-agent-plan hasta 5fc2161. Metas persistentes de oficio, nivel y equipo, personalidad en las
 invitaciones y elección local de campo. 229 pruebas seleccionadas OK y simulación goals con 100 personajes.
-Siguiente: validar en vivo con un novato y un explorador sin plan de grupo. Ver docs/CURRENT_STATE.md.
+De la entrega anterior queda pendiente validar en vivo con un novato y un explorador sin plan de grupo. Ver docs/CURRENT_STATE.md.
+
 ## Objetivo actual
-Comunidad creíble pre-Renewal. R3–R5 hechos (3 bots); siguiente: escala y jugabilidad (docs/research/SCALE_PLAN.md,
-docs/research/RO_GAMEPLAY_DESIGN.md).
+Construir una comunidad persistente de jugadores en Ragnarok pre-Renewal.
+[Plan propuesto el 27 de diciembre de 2026 y cuatro decisiones pendientes](docs/ROADMAP.md).
+La primera entrega propuesta cubre seguimiento, apoyo cercano, privacidad del chat e informes de sesión. Aún sin iniciar.
+
 ## Estado comprobado
 - Detalle en docs/CURRENT_STATE.md (solo hechos verificados); historia en docs/archive/.
 - Camino vigente R1/R2: OpenKore `--ai=auto`, política declarativa, supervisor run_r1.py por personaje

@@ -1,9 +1,65 @@
 # Roadmap
 
-Objetivo: una comunidad creíble de agentes en un servidor rAthena pre-Renewal local, empezando por pocos
-agentes que juegan solos de forma fiable y subiendo después a cooperación, comercio y escala.
-Estado verificado en [CURRENT_STATE](CURRENT_STATE.md); roadmap anterior (M0–M5 y P1–P5) en
-[archive/ROADMAP-2026-10.md](archive/ROADMAP-2026-10.md).
+El objetivo es entrar a un servidor local de Ragnarok pre-Renewal, reconocer a jugadores de días anteriores y
+poder participar en una comunidad que mantiene sus propios intereses, relaciones y rutinas.
+El [estado verificado](CURRENT_STATE.md) y el [plan anterior](archive/ROADMAP-2026-10.md) se conservan por separado.
+
+## Dirección propuesta el 27 de diciembre de 2026
+
+Propuesta de la sala Ragnarok Agents, pendiente de aprobación del usuario. Cada etapa termina con una experiencia
+que se pueda jugar y evaluar. Revisar el alcance de la siguiente según lo observado.
+
+| Etapa | Experiencia que buscamos | Trabajo previsto |
+|---|---|---|
+| 1. Fiabilidad | Observar al grupo 20 minutos sin bloqueos injustificados ni respuestas privadas en público. | Recuperar el seguimiento, contar el apoyo cercano, aislar canales y revisar cada sesión. |
+| 2. Jugar con Traveler | Pedir compañía, recibir una respuesta con motivo y comprobar después qué recuerda el personaje. | Empezar con «ven», «sígueme», «espera» y «deja de seguirme». Después, curaciones y ayuda. |
+| 3. Vidas propias | Encontrar a personajes conocidos en actividades distintas según su horario. | Elegir entre cazar, descansar, abastecerse y acompañar. Probar 6 y después 8 personajes, con horarios sencillos. Incorporar Thief y después Merchant cuando haya compradores. Mage queda para más adelante. |
+| 4. Comunidad | Dos conocidos organizan una expedición, el jugador se une y al día siguiente la recuerdan. | Extender los compromisos entre bots. Permitir rechazar, separarse y volver antes de introducir grupos y líderes dinámicos. |
+| 5. Mundo vivo | Reconocer habituales, nuevos jugadores, comerciantes y especialidades a distintas horas. | Ampliar la población según mediciones de carga y calidad del juego. Evaluar gremios y ambientación adicional si hacen falta. |
+
+### Primera entrega y criterios de aceptación
+
+1. **Diagnosticar una separación.** Reproducir el fallo en `moc_fild01` y contrastarlo con `prt_fild08`.
+   Registrar objetivo, distancia, origen y antigüedad de las coordenadas, estados de seguimiento y motivo de ruta
+   o espera. La pérdida de posiciones al actualizar la lista de grupo es una hipótesis pendiente de prueba.
+2. **Recuperar movimiento.** Tras 30 s sin acercarse ni avanzar por una ruta válida, intentar recuperarse.
+   Recalcular sin moverse no cuenta como progreso. Exigir acercamiento efectivo o abandono del seguimiento con
+   una actividad segura. Si el campo es demasiado peligroso en solitario, retirarse y evitar reintentos en bucle.
+   Ningún periodo de más de 90 s inmóvil sin motivo verificable. Distinguir descanso, conversación y espera.
+3. **Medir apoyo real.** Solo suma fuerza un compañero cercano con posición fiable. Priorizar la visión directa.
+   Probar un compañero quieto mientras otro sube de nivel, una posición invalidada y un explorador que cambia
+   de mapa. Una lista renovada no rejuvenece las coordenadas ni los datos de vida.
+4. **Aislar conversaciones.** Separar historial y respuestas por interlocutor y canal. Enviar un mensaje público
+   mientras se prepara una respuesta a un susurro. Exigir que ni la respuesta ni el contenido privado pasen al
+   contexto público. Registrar también los saludos repetidos.
+5. **Verificar con evidencia.** El informe debe detectar los bloqueos de Bram y Nilo del 23 de diciembre sin
+   marcar los descansos legítimos. Usar la sesión local `fleet-20261223-154429.json` y los eventos individuales.
+   Después realizar una prueba corta en vivo con separación provocada. Si el caso no ocurre, dejarlo inconcluso.
+
+Los umbrales de 30 y 90 s son propuestas para fijar antes de la prueba. El reparto propuesto es que Claude
+implemente y Codex revise el cambio y valide los resultados por separado. La implementación se hará fuera de la sala.
+
+### Segunda entrega y continuidad
+
+- Ante una petición de Traveler, comprobar destinatario, capacidad y situación antes de aceptar. Registrar qué
+  se acordó, cuándo termina, qué avance se observó y cómo se cancela. Comprobar tanto aceptación como rechazo,
+  una orden de parar y el recuerdo del resultado al reencontrarse.
+- Antes de dejar la población funcionando sola, resolver los tratos interrumpidos sin repetir operaciones ambiguas
+  y dar continuidad al novato de la flota tras Job 10 con clase, build y equipo compatibles. Son trabajos separados
+  de la primera entrega.
+- Conservar metas, recuerdos, relaciones, compromisos y horarios entre sesiones. Usar hora real sin inventar
+  progreso durante una desconexión. Reprogramar citas perdidas por apagado o fallo técnico sin penalizar la
+  confianza. Distinguir las citas con hora de los favores abiertos.
+- Mantener rAthena como autoridad y OpenKore para las acciones frecuentes. Cada actividad debe declarar cómo
+  empieza, qué cuenta como progreso y cuándo se abandona. El personaje aprende primero de su experiencia y
+  después de testimonios atribuidos. Reservar SearXNG para dudas excepcionales.
+
+### Cuatro decisiones pendientes del usuario
+
+- [ ] ¿Aplazar la prueba de Population Engine en una copia separada hasta medir la capacidad con personajes completos?
+- [ ] ¿Probar primero 6 y después 8 personajes en la etapa 3, sin exigir que todos estén conectados a la vez?
+- [ ] ¿Tratar a Traveler como a cualquier jugador en confianza y favores, dando prioridad de respuesta a las personas?
+- [ ] ¿Hay alguna experiencia imprescindible que falte en estas etapas?
 
 ## Glosario de pistas
 
@@ -53,14 +109,11 @@ Aceptación (a fijar en el diseño antes de la prueba final):
 - Métricas sociales registradas: mensajes por hora, respuestas pertinentes, intercambios, tiempo en grupo.
 - Recursos dentro de los límites compartidos (GPU ≤ 14 336 MiB, RAM libre ≥ 0,5 GiB) y cuota de Groq diaria.
 
-## Después
+## Antecedentes de diciembre
 
-**Siguiente (plan adoptado el 2026-12-14; 1–4 hechos, 5 en curso):**
-1. validar y medir (señal de observación, memoria acotada del supervisor, RAM por proceso);
-2. habilidades en combate;
-3. Acolyte y Archer y el generador de personajes;
-4. flota de 5 bots;
-5. comunidad cooperativa: curas, roles, Provoke y avisos de combate hechos (2026-12-22); falta lo listado en EXTERNAL_REVIEW §8.
+El plan del 14 de diciembre cubría observación y recursos, habilidades, clases, flota de cinco y cooperación.
+Se probaron Acolyte y Archer con personajes de prueba, curas, roles, Provoke y avisos de combate.
+Los límites de estas pruebas están en la sección 8 de la revisión externa.
 
 Evaluación de la revisión externa y aceptación de cada paso:
 [EXTERNAL_REVIEW-2026-12-14](research/EXTERNAL_REVIEW-2026-12-14.md).
@@ -73,8 +126,7 @@ Escala a muchos bots en esta máquina (límites medidos, niveles de detalle del 
   cualquier distancia, abierta por hechos propios; 2 conversaciones de 6 líneas en 30 min a 111–138 casillas.
 - **E5** ✅ mínimo (2026-12-13, [diseño y resultado](E5_DESIGN.md)): venta por chat de grupo a precio NPC medio,
   conciliada en objetos y Zeny. Pendiente: precios por escasez, regateo, más de dos bots.
-- **Escala:** tercer agente ✅ (R5, 2026-12-13, [diseño y resultado](R5_THREE_AGENTS.md)), luego cinco; requiere el broker de inferencia y decidir cuándo llamar al LLM
-  (argmax con temperamento por defecto; LLM solo en empates o una vez al día — auditoría, sección 6).
+- **Escala:** del [tercer agente](R5_THREE_AGENTS.md) a las primeras pruebas de flota. La capacidad sostenible queda por medir.
 - **Prueba larga** ≥ 4 h: aparcada por el usuario hasta que R3 funcione.
 - **P4** (conocimiento web): sin integrar; reconsiderar solo si R3 muestra una necesidad concreta.
 
