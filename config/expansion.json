@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "note": "Draft first-class profiles. Only the selected skills from the pre-renewal tree are listed. Targets and weapon preferences are design choices. No combat casts, shop operation or job change is enabled.",
+  "source": {
+    "rathena_commit": "d4b8e7b8f16061cc2496d377ac8f777ce72a4f39",
+    "skills": "db/pre-re/skill_tree.yml",
+    "caps": "db/pre-re/job_exp.yml",
+    "npc": "config/npc/first-job-changer.txt",
+    "gear": "config/p5-equipment.json"
+  },
+  "profiles": {
+    "Thief": {
+      "build": "novice-thief",
+      "weapon": 1204,
+      "skill_tree": {
+        "TF_DOUBLE": {"max": 10},
+        "TF_MISS": {"max": 10},
+        "TF_STEAL": {"max": 10},
+        "TF_HIDING": {"max": 10, "requires": {"TF_STEAL": 5}},
+        "TF_POISON": {"max": 10}
+      }
+    },
+    "Merchant": {
+      "build": "novice-merchant",
+      "weapon": 1301,
+      "skill_tree": {
+        "MC_INCCARRY": {"max": 10},
+        "MC_DISCOUNT": {"max": 10, "requires": {"MC_INCCARRY": 3}},
+        "MC_OVERCHARGE": {"max": 10, "requires": {"MC_DISCOUNT": 3}}
+      }
+    }
+  },
+  "builds": {
+    "novice-merchant": {
+      "target_class": "Merchant",
+      "gear": {"weapon_types": ["1hAxe", "Dagger"], "shield": true},
+      "summary": "Melee trader. Keep the starter knife until an affordable upgrade. Train carrying capacity and NPC trading skills.",
+      "stats": [["str", 20], ["dex", 15], ["vit", 15], ["str", 40], ["dex", 25], ["vit", 30], ["str", 60]],
+      "skills": [["NV_BASIC", 9], ["MC_INCCARRY", 3], ["MC_DISCOUNT", 10], ["MC_OVERCHARGE", 10], ["MC_INCCARRY", 10]]
+    }
+  }
+}
