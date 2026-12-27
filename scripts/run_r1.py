@@ -193,7 +193,12 @@ def load(path, default):
 
 def community():
     """Experimental behaviors are opt-in, even if a key is missing or has a non-boolean value."""
-    settings = load(ROOT/'config/community.json', {})
+    try:
+        settings = load(ROOT/'config/community.json', {})
+    except (OSError, ValueError, RecursionError):
+        return set()
+    if not isinstance(settings, dict):
+        return set()
     return {key for key in ('requests', 'initiative', 'activities', 'knowledge', 'web') if settings.get(key) is True}
 
 
@@ -906,7 +911,10 @@ def social_controller(runtime, chat=True, tables=None, policy_path=None):
     favors = None
     if 'requests' in options:
         from agent.favors import Favors
-        favors = Favors(base/'favors.json', NAME, time.time(), initiative='initiative' in options)
+        try:
+            favors = Favors(base/'favors.json', NAME, time.time(), initiative='initiative' in options)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+            print(f'Local requests disabled for {NAME}: {type(error).__name__}', flush=True)
     return SocialController(NAME, peers, base/'social.json',
                             favors=favors,
                             talker=talker,

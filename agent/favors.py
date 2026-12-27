@@ -91,6 +91,21 @@ class Favors:
             self.data = json.loads(self.path.read_text(encoding='utf-8'))
             if self.data['owner'] != owner:
                 raise ValueError('favor journal owner mismatch')
+            if not isinstance(self.data['history'], list) or any(not isinstance(row, dict)
+                    or not {'peer', 'channel', 'outcome', 't'} <= row.keys()
+                    or type(row['t']) not in (float, int) for row in self.data['history']):
+                raise ValueError('invalid favor history')
+            for key, stamp in (('meeting', 'due'), ('offer', 'until')):
+                item = self.data.get(key)
+                if item is not None and (not isinstance(item, dict) or not isinstance(item.get('peer'), str)
+                                         or type(item.get(stamp)) not in (float, int)):
+                    raise ValueError('invalid commitment')
+            if self.data.get('meeting') and not isinstance(self.data['meeting'].get('map'), str):
+                raise ValueError('missing meeting field')
+            if self.active is not None and not isinstance(self.active, dict):
+                raise ValueError('invalid favor')
+            if type(self.data.get('last_offer', 0)) not in (float, int):
+                raise ValueError('invalid invitation time')
         if self.active:
             self.finish('interrupted', now)  # no inference about what happened while offline
         self.started = now
