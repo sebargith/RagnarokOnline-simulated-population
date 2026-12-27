@@ -121,6 +121,8 @@ class Favors:
 
     def record(self, task, outcome, now):
         row = {k: task.get(k) for k in ('peer', 'channel', 'kind', 'started', 'map', 'party')}
+        if task['kind'] == 'meeting':
+            row['due'] = task['due']
         self.data['history'] = (self.data['history'] + [dict(row, outcome=outcome, t=now)])[-24:]
         self.save()
 
@@ -143,7 +145,7 @@ class Favors:
             return {'in_range': 'We met up on the field.', 'heal_observed': 'I cast Heal on you.',
                     'cancelled': 'You asked me to stop, so I stopped.', 'stalled': 'I had trouble finding a way to you.',
                     'lost': 'I lost sight of you.', 'interrupted': 'We got interrupted.',
-                    'met': 'We met up like we planned.', 'missed': 'We missed our meeting. Want to reschedule?',
+                    'met': 'We met up like we planned.', 'missed': 'I missed our meeting. Same time tomorrow?',
                     'waited': 'I waited for you for a while.', 'together': 'We were close while I followed you.',
                     'cancelled_meeting': 'We called off our meeting.',
                     'invited': 'I offered to follow you.'}.get(row['outcome'])
@@ -159,7 +161,8 @@ class Favors:
             self.say(task, 'Okay, meeting cancelled.', now)
             return True
         match = MEET.fullmatch(text)
-        if not match:
+        retry = text in ('same time tomorrow', 'manana a la misma hora')
+        if not match and not retry:
             return False
         sending = (social.inflight or {}).get('commitment') or {}
         if sending.get('kind') == 'meeting' or (self.reply and self.reply[0]['kind'] == 'meeting'):
@@ -168,8 +171,19 @@ class Favors:
                 or social.memories.bond(peer) < .1 or social.in_party()):
             self.say(task, "I can't make plans right now.", now)
             return True
+        if retry:
+            last = next((r for r in reversed(self.data['history']) if r['peer'] == peer
+                         and r['channel'] == 'whisper' and r.get('kind') == 'meeting'), None)
+            if (not last or last['outcome'] != 'missed' or last.get('map') != task['map']
+                    or type(last.get('due')) not in (float, int) or not 0 <= now - last['due'] <= 14 * 86400):
+                self.say(task, "I don't have a missed meeting here. What time tomorrow?", now)
+                return True
+            prior = datetime.fromtimestamp(last['due'])
+            hour, minute = prior.hour, prior.minute
+        else:
+            hour, minute = int(match[1]), int(match[2])
         day = datetime.fromtimestamp(now) + timedelta(days=1)
-        when = day.replace(hour=int(match[1]), minute=int(match[2]), second=0, microsecond=0)
+        when = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if datetime.fromtimestamp(when.timestamp()) != when:
             self.say(task, "That time doesn't work for me.", now)
             return True
