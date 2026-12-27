@@ -39,8 +39,10 @@ progreso, una condición de salida y una alternativa segura si falla.
    marcar los descansos legítimos. Usar la sesión local `fleet-20261223-154429.json` y los eventos individuales.
    Después realizar una prueba integrada de 20 minutos con separación provocada. Si el caso no ocurre, dejarlo inconcluso.
 
-Umbrales fijados en 30 y 90 s. Mantener una revisión independiente de la implementación.
-Codex avanza fuera de la sala por indicación del usuario. Quedan pendientes la revisión cruzada y la validación.
+**Estado de 1A–1D** · Código escrito y revisado por lectura. Ningún criterio de ejecución está acreditado todavía.
+Los umbrales de aceptación siguen en 30 y 90 s. En esta versión se eligió abandonar a los 60 s y esperar al menos
+120 s y un reencuentro antes de seguir al mismo guía en ese campo. Son ajustes provisionales.
+Quedan pendientes la revisión cruzada y la validación con registros y en vivo. Ver [estado actual](CURRENT_STATE.md).
 
 ### Segunda entrega y continuidad
 

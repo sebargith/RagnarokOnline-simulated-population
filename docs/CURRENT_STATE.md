@@ -2,6 +2,30 @@
 
 Solo hechos verificados; la bitácora anterior está en [archive/STATE_LOG-2026-10-12.md](archive/STATE_LOG-2026-10-12.md).
 
+## Etapa 1 en curso · código sin ejecutar
+
+El usuario aprobó el [roadmap de cinco etapas](ROADMAP.md) y reservó el hardware. Solo se revisaron fuentes y
+diferencias de Git. Las cifras de pruebas de las secciones posteriores corresponden a versiones anteriores.
+
+- [Seguimiento](../bridge/r1/r1_follow.pl) y [observador](../bridge/r1/r1_observer.pl) incluyen nuevas señales
+  de ruta, posición y espera. La pérdida de posiciones al renovar el grupo sigue siendo una hipótesis.
+  Recuperación prevista a los 30 s y abandono a los 60 s. Un reencuentro solo no demuestra avance del seguidor.
+- [Supervisor](../scripts/run_r1.py) y [perfil](../scripts/build_r1_profile.py) separan destinos viables en solitario
+  del apoyo de aliados visibles a 14 casillas o menos. Revisar el evento de recarga y sus reglas de combate.
+  La restricción de nuevos ataques no interrumpe una pelea iniciada.
+- [Personas](../agent/people.py) y [conversaciones](../agent/social.py) separan canal e interlocutor. Queda por
+  comprobar un susurro con respuesta demorada, otra línea pública y un cambio de grupo. Los eventos locales
+  de entrada siguen conteniendo texto privado. Mantenerlos fuera de Git.
+- [Informe](../agent/session_review.py) individual y de [flota](../scripts/fleet.py) con paradas de más de 90 s,
+  distancia al guía y repeticiones. La opción de lectura `review` admite el informe original y busca los eventos
+  individuales del mismo intervalo. Las posiciones antiguas eran destinos y requieren interpretación.
+
+**Siguiente acción cuando el hardware esté libre.** Actualizar las pruebas antiguas que usan `R1Follow::far`,
+`TEAM_HOLD_S`, `party_here` para el combate o confirmaciones de recarga sin reglas. Revisar las regresiones
+de seguimiento, apoyo, privacidad e informes. Contrastar `fleet-20261223-154429.json` con los eventos de Bram y Nilo. Después, si procede,
+observar 20 min con separación provocada y comparar `moc_fild01` y `prt_fild08`. Dejar inconcluso un caso ausente.
+No iniciar la etapa de peticiones a Traveler hasta revisar esos resultados.
+
 ## Metas personales y planificación local
 
 [Life](../agent/life.py) conserva en el life.json individual la meta, los rasgos y las últimas ocho transiciones.
@@ -104,7 +128,7 @@ Tarin y Nilo cambiaron de clase con `first_job` (`completed/job_changed`, confir
 - Límites compartidos: GPU ≤ 14 336 MiB (ComfyUI usa la misma), RAM libre ≥ 0,5 GiB por decisión del usuario.
 - WIP ajeno preservado: raíz (`codex/web-search`), `m3-worktree`, `m4-field`. No mezclar ni limpiar sin OK.
 
-## Siguiente
+## Antecedentes de cooperación
 
 R3 hecho ([evidencia](evidence/R3-two-agents.md)): Tarin y Nilo se ven, conversan con Gemma (≤ 6 turnos), forman
 grupo y se regalan excedente por una necesidad pedida, conciliado con el servidor; pruebas rápidas con
@@ -113,5 +137,4 @@ grupo y se regalan excedente por una necesidad pedida, conciliado con el servido
 hecho ([R3_PARTY_CHAT](R3_PARTY_CHAT.md)): 2 conversaciones en 30 min a > 100 casillas. R4 hecho
 ([R4](R4_SHARED_PLANS.md)): acuerdo de campo por chat de grupo, ejecutado y mantenido; ambos bots quedan en
 prt_fild06. R5 hecho ([R5](R5_THREE_AGENTS.md)): trío en un grupo, 6 conversaciones de grupo por turnos, 0 intrusiones,
-1 respuesta por petición, 0 desconexiones. Siguiente a elegir: prueba larga ≥ 4 h, estancia mínima en campo para
-novatos o más bots ([ROADMAP](ROADMAP.md)). Lote G espera OK.
+1 respuesta por petición, 0 desconexiones. El orden actual figura en el [roadmap](ROADMAP.md). Lote G espera OK.

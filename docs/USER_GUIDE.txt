@@ -10,8 +10,16 @@ Guía anterior, con su lista de estados: docs/archive/USER_GUIDE-2026-11.txt.
    - "prepara el relevo": actualiza HANDOFF.md (≤ 40 líneas) y CURRENT_STATE.md con lo verificado.
 
 2. Dirigir
-   - Una tarea a la vez, con resultado comprobable: "haz el lote F", "prueba 10 min con Nilo".
-   - El agente propone y tú apruebas: diseño antes de código para cosas nuevas (R3, E4, E5).
+   - El plan aprobado está en docs/ROADMAP.md. Cada etapa termina con una experiencia jugable.
+   - Orden previsto
+     1. Resolver bloqueos, apoyo en combate y privacidad. Revisar cada sesión.
+     2. Pedir compañía a los personajes con Traveler y comprobar qué recuerdan.
+     3. Darles horarios, metas y actividades propias. Pasar primero a seis y después a ocho.
+     4. Organizar expediciones y recordar compromisos entre sesiones.
+     5. Ampliar la población según la carga y la calidad observadas.
+   - "Continúa sin pruebas" permite editar y revisar código. Deja la ejecución para cuando liberes el equipo.
+   - "Ya puedes validar la etapa 1" retoma las comprobaciones de CURRENT_STATE.md.
+   - El orquestador revisa el resultado de cada tarea delegada y propone el paso siguiente.
    - Necesitan tu OK explícito: lote G (limpieza del repo),
      reinicializar datos, reiniciar al jugador, despliegues y reescritura de historia compartida.
    - Commits y push en codex/single-agent-plan están autorizados.
@@ -22,7 +30,7 @@ Guía anterior, con su lista de estados: docs/archive/USER_GUIDE-2026-11.txt.
    - Antes de una prueba: services/puertos/GPU son compartidos (ComfyUI usa la misma GPU).
 
 4. Pedir evidencia
-   - "¿qué está verificado?" → CURRENT_STATE.md. "¿qué falta para R3?" → ROADMAP.md.
+   - "¿Qué está verificado?" → CURRENT_STATE.md. "¿Qué falta para jugar con Traveler?" → ROADMAP.md.
    - Resultados de pruebas: docs/evidence/. Auditorías y estudios: docs/research/.
 
 5. Glosario rápido

@@ -24,12 +24,16 @@ run_r1.py (supervisor, 1 por personaje) ──reload──▶ OpenKore auto + pl
 - **Supervisor** `scripts/run_r1.py` (perfil, puerto y registro propios por personaje):
   - `watch` lee `events.jsonl` de forma incremental (`EventTail`: offset + identidad del archivo; rota a 16 MB);
   - guardias: muertes repetidas, bucles, recursos (GPU cada 60 s, RAM), recarga no aplicada, tiempo;
-  - un único punto de cambio: regenerar el perfil y pedir `reload` con confirmación del `lockMap` esperado;
+  - la recarga exige confirmar mapa, número de aliados y huella de las reglas de ataque y teletransporte.
+    La selección de destinos y rutas usa fuerza individual. El apoyo solo afecta a objetivos en el campo actual.
   - el planner elige campo entre `field_options` al empezar, al subir de nivel, al morir y al cambiar de clase;
     cada muerte marca su mapa en `danger.json` (se evita durante 3 niveles);
   - `first-job` (Job 10) y `class-refit` usan el puente para lo irreversible y rehacen la política.
 - **Plugins OpenKore** (`bridge/r1/`, registro común `bridge/lib/R1Log.pm`, eventos JSON UTF-8):
-  - `r1_observer`: muestras y eventos en `mainLoop_post` (también fuera de `AI_pre`); solo lee;
+  - `r1_observer` observa el grupo, la posición de origen y el destino. Distingue entre compañeros del mapa
+    y aliados visibles a 14 casillas o menos. La posición comunicada por el grupo y la vida caducan por separado.
+  - `r1_follow` observa el avance propio e intenta una recuperación local antes de abandonar el seguimiento.
+    Restringe el inicio de nuevas peleas si el perfil aún cuenta con ayuda que ha dejado de estar cerca.
   - `r1_social` (R3 S1): solo lee; registra `chat` (público/grupo/susurro, ≤ 240), `seen` (otro jugador con nombre
     entra o sale de la vista), `party_invite`, `party_change`, `deal_offer` y `deal_result`. Los personajes ocultos
     por el servidor (el observador gráfico) no llegan al cliente y no aparecen;
@@ -44,6 +48,16 @@ run_r1.py (supervisor, 1 por personaje) ──reload──▶ OpenKore auto + pl
   abierto como ventana de Edge `--app`; se apaga solo tras 90 s sin peticiones. Elige entre todos los bots,
   muestra estadísticas de la sesión (las mismas funciones que el supervisor) y abre la vista de juego
   (`tools/r1_view.html`): el mapa real desde `vendor/openkore/fields` con el bot, su ruta y lo que ve.
+
+## Conversación y revisión de sesiones
+
+Los hilos de conversación se separan por interlocutor y canal. Cada borrador conserva su destino. Al cambiar
+de grupo se descartan los hilos del grupo anterior. El historial común de relaciones no aporta citas al modelo.
+Los eventos locales de entrada sí contienen texto de chat y son privados.
+
+`agent/session_review.py` procesa los eventos al cierre. Solo el informe de flota cruza observaciones de
+distintos personajes. Esos datos quedan fuera del control de juego y de la memoria de cada personaje.
+La validación de estos cambios está pendiente en la [etapa 1](ROADMAP.md).
 
 ## Modelos
 

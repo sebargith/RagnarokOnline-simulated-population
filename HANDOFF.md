@@ -1,14 +1,16 @@
 # Relevo — Ragnarok Agents
-Codex en codex/single-agent-plan hasta 5fc2161. Metas persistentes de oficio, nivel y equipo, personalidad en las
-invitaciones y elección local de campo. 229 pruebas seleccionadas OK y simulación goals con 100 personajes.
-De la entrega anterior queda pendiente validar en vivo con un novato y un explorador sin plan de grupo. Ver docs/CURRENT_STATE.md.
+Codex en `codex/single-agent-plan`. Etapa 1A–1D escrita hasta `90b22fc`, solo revisión estática.
+El usuario tiene el hardware ocupado. No ejecutar pruebas, repeticiones, clientes, modelos ni servicios por ahora.
 
 ## Objetivo actual
 Construir una comunidad persistente de jugadores en Ragnarok pre-Renewal.
 [Plan aprobado de cinco etapas y criterios de aceptación](docs/ROADMAP.md).
-Etapa 1 en curso. El usuario reservó el hardware. Aplazar todas las pruebas, incluidas las locales.
+Seguimiento con recuperación limitada, apoyo visible, aislamiento del chat y revisión individual y de flota.
+Próximo paso al liberar hardware en [CURRENT_STATE](docs/CURRENT_STATE.md). Actualizar las pruebas pendientes
+y contrastar los bloqueos de Bram y Nilo del 23 de diciembre antes de la sesión de 20 min. Causa sin confirmar.
+De la entrega anterior siguen pendientes el novato y el explorador sin plan de grupo.
 
-## Estado comprobado
+## Antecedentes de entregas anteriores (sin verificar de nuevo)
 - Detalle en docs/CURRENT_STATE.md (solo hechos verificados); historia en docs/archive/.
 - Camino vigente R1/R2: OpenKore `--ai=auto`, política declarativa, supervisor run_r1.py por personaje
   (tarin: runtime/r1, 8772; nilo: runtime/r1-nilo, 8773). Clientes detenidos.
@@ -40,7 +42,7 @@ Etapa 1 en curso. El usuario reservó el hardware. Aplazar todas las pruebas, in
 - R3 y E5 mínimo hechos. E4 (refinado) opcional. P4 (búsqueda web) sin integrar.
 - No demostrados en vivo: ≥ 4 h, muerte nueva con reaparición, r1_flee sin alas, recarga y equipo desde el lote B.
 - Verificar procesos, servicios y recursos antes de cualquier ejecución.
-## Próxima acción
+## Historial de cooperación y operación
 R3 cerrado (2026-12-13; S6 por decisión del usuario, docs/evidence/R3-two-agents.md). E5 mínimo hecho (docs/E5_DESIGN.md:
 venta 3 Red Herb por 42 z, conciliada). Chat de grupo hecho
 (docs/R3_PARTY_CHAT.md). R4 planes compartidos hecho
