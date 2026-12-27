@@ -18,7 +18,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import run_r1  # noqa: E402
-from agent.deals import UNRESOLVED  # noqa: E402
+from agent.deals import DealLedger, UNRESOLVED, server_count  # noqa: E402
 from agent.session_review import review_fleet  # noqa: E402
 
 BASE = [sys.executable, str(ROOT/'scripts/run_r1.py')]
@@ -81,6 +81,21 @@ def open_deals(runtime, bot):
         return db.execute('SELECT COUNT(*) FROM deal WHERE status IN (?, ?)', UNRESOLVED).fetchone()[0]
     finally:
         db.close()
+
+
+def recover_deals(runtime, bot):
+    """Inspect just this bot's journal before its client can change the balances."""
+    base = bot_dir(runtime, bot)
+    path = base/'deals.sqlite'
+    if not path.exists():
+        return {'status': 'clear'}
+    name = run_r1.CHARACTERS[bot]['name']
+    ledger = DealLedger(path, name)
+    try:
+        return ledger.recover(lambda item: server_count(runtime, name, item),
+                              lambda since: run_r1.read_events(base/'observer/events.jsonl', since))
+    finally:
+        ledger.close()
 
 
 def recorded_review(runtime, report):
@@ -157,7 +172,7 @@ def stop_model(process):
         subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)
 
 
-def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
+def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=False):
     taken = [b for b in bots if (bot_dir(runtime, b)/'processes.json').exists()]
     if taken:
         raise SystemExit(f'already registered: {taken}; run "fleet.py stop" first')
@@ -168,6 +183,14 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
     try:
         for bot in bots:
             base = bot_dir(runtime, bot)
+            if recover:
+                try:
+                    report.setdefault('deal_recovery', {})[bot] = recover_deals(runtime, bot)
+                except (OSError, ValueError, sqlite3.Error, TypeError, AttributeError) as error:
+                    reason = f'{bot} deal recovery failed: {type(error).__name__}'
+                    report.setdefault('deal_recovery', {})[bot] = {'status': 'blocked', 'reason': reason}
+                    report['errors'].append(reason)
+                    continue
             (base/'observer/act.request').unlink(missing_ok=True)  # left by an interrupted run
             step(runtime, bot, 'prepare')
             tails[bot] = run_r1.EventTail(base/'observer/events.jsonl', time.time())
@@ -184,7 +207,7 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
             time.sleep(stagger)
         full = time.time()  # every bot launched
         shown, ended = 0, set()
-        while len(ended) < len(bots):
+        while len(ended) < len(watchers):
             time.sleep(POLL_S)
             now = time.time()
             for bot, w in watchers.items():
@@ -217,7 +240,13 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
     report['session_review'] = review_fleet(by_bot, {b: run_r1.CHARACTERS[b]['name'] for b in by_bot})
     report['alerts'] = {b: row['alerts'] for b, row in report['session_review'].items() if row['alerts']}
     report['parties'] = parties(by_bot)
-    report['open_deals'] = {b: open_deals(runtime, b) for b in bots}
+    report['open_deals'] = {}
+    for bot in bots:
+        try:
+            report['open_deals'][bot] = open_deals(runtime, bot)
+        except sqlite3.Error as error:
+            report['open_deals'][bot] = None
+            report['errors'].append(f'{bot} unreadable deal ledger: {type(error).__name__}')
     report['bots_report'] = {b: {**{k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'base_exp_per_h',
                                                           'deaths', 'disconnects', 'unexpected', 'skills', 'maps_visited',
                                                           'time_share_s', 'social_stats', 'resources')},
@@ -242,7 +271,10 @@ def main():
     ap.add_argument('--stagger', type=float, default=STAGGER_S, help='seconds between two logins')
     ap.add_argument('--ram-min-gib', type=float, default=0.5)
     ap.add_argument('--out', type=Path)
+    ap.add_argument('--recover-deals', action='store_true', help='verify interrupted exchanges before login')
     args = ap.parse_args()
+    if args.recover_deals and args.command != 'run':
+        ap.error('--recover-deals is only used with run')
     if args.command == 'review':
         if not args.report or args.out:
             ap.error('review requires --report and writes only to stdout')
@@ -263,7 +295,8 @@ def main():
         errors = stop_all(runtime, bots)
         print(json.dumps({'errors': errors}))
         return 1 if errors else 0
-    return 1 if fleet(runtime, bots, args.seconds, args.stagger, args.ram_min_gib, args.out)['errors'] else 0
+    return 1 if fleet(runtime, bots, args.seconds, args.stagger, args.ram_min_gib, args.out,
+                      recover=args.recover_deals)['errors'] else 0
 
 
 if __name__ == '__main__':

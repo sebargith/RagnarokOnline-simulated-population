@@ -28,8 +28,10 @@ def server_count(runtime, char_name, item):
                                    f'--defaults-file={runtime/"mariadb/root.ini"}', '--batch', '--skip-column-names',
                                    '--execute', query], text=True, timeout=5,
                                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    count, zeny = (out.split() + ['0', '0'])[:2]
-    return int(count), int(zeny)
+    values = out.split()
+    if len(values) != 2 or not all(value.isdecimal() for value in values):
+        raise ValueError('expected exactly one saved inventory and Zeny balance')
+    return int(values[0]), int(values[1])
 
 
 def expected_after(role, before, amount):
@@ -114,6 +116,65 @@ class DealLedger:
         d = self.get(key)
         if d and d['status'] == 'pending':
             self._set(key, status='ambiguous', note=note)
+
+    def recover(self, saved, read_results=None):
+        """Once before login, verify the only pending exchange. Never issue or retry a request.
+
+        completed() journals both balances before verification. If the supervisor died
+        earlier, only a unique matching r1_act completion can supply those observations.
+        A missing result or an unchanged balance alone cannot prove a refusal.
+        """
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            rows = self.db.execute('SELECT id FROM deal WHERE status IN (?, ?) LIMIT 2', UNRESOLVED).fetchall()
+            if not rows:
+                return {'status': 'clear'}
+            if len(rows) != 1:
+                return {'status': 'blocked', 'reason': 'multiple unresolved deals'}
+            key = rows[0][0]
+            d = self.get(key)
+            if d['status'] == 'ambiguous':
+                return {'id': key, 'status': 'ambiguous', 'reason': d['note'] or 'operator review required'}
+
+            def finish(status, reason, **fields):
+                self._set(key, status=status, note=reason, **fields)
+                return {'id': key, 'status': status, 'reason': reason}
+
+            if (d['role'] not in ('give', 'receive') or not d['peer'] or not key
+                    or type(d['item']) is not int or d['item'] <= 0
+                    or type(d['amount']) is not int or not 1 <= d['amount'] <= 3
+                    or type(d['zeny']) is not int or not 0 <= d['zeny'] <= 1000
+                    or not isinstance(d['started'], (float, int)) or d['started'] > self.clock()):
+                return finish('ambiguous', 'invalid deal terms')
+            counts = ('before', 'after', 'zeny_before', 'zeny_after')
+            observed = {}
+            if d['ended'] is None:
+                # The id contains a wrapping timestamp. Bound the match to this attempt.
+                events = read_results(d['started']) if read_results else ()
+                hits = [e for e in events if e.get('type') in ('act_done', 'act_failed') and e.get('id') == key]
+                expected = {'type': 'act_done', 'result': 'complete', 'action': 'deal_' + d['role'],
+                            **{k: d[k] for k in ('peer', 'item', 'amount', 'zeny')}}
+                if (len(hits) != 1 or any(hits[0].get(k) != v for k, v in expected.items())
+                        or not isinstance(hits[0].get('t'), (float, int))
+                        or not d['started'] <= hits[0]['t'] <= min(self.clock(), d['started'] + 120)
+                        or any(d[k] is not None for k in counts)):
+                    return finish('ambiguous', 'missing or conflicting deal completion')
+                observed = {k: hits[0].get(k) for k in counts}
+                observed['ended'] = hits[0]['t']
+                d.update(observed)
+            if (not isinstance(d['ended'], (float, int)) or not d['started'] <= d['ended'] <= self.clock()
+                    or any(type(d[k]) is not int or d[k] < 0 for k in counts)
+                    or d['after'] != expected_after(d['role'], d['before'], d['amount'])
+                    or d['zeny_after'] != expected_zeny(d['role'], d['zeny_before'], d['zeny'])):
+                return finish('ambiguous', 'item or Zeny delta does not match', **observed)
+            try:
+                count, zeny = saved(d['item'])
+            except (OSError, subprocess.SubprocessError, TypeError, ValueError):
+                return finish('ambiguous', 'saved inventory or Zeny unavailable', **observed)
+            observed.update(server=count, server_zeny=zeny)
+            if type(count) is not int or type(zeny) is not int or (count, zeny) != (d['after'], d['zeny_after']):
+                return finish('ambiguous', 'saved inventory or Zeny differs', **observed)
+            return finish('completed', 'verified on startup', **observed)
 
     def resolve(self, key, note):
         """Operator: mark a reviewed deal as resolved, unblocking new deals."""
