@@ -646,7 +646,12 @@ def start(runtime):
     return process.pid
 
 
-def first_job(runtime, job):
+def check_fleet_job(base, job):
+    if (base/'fleet-first-job.active').read_text(encoding='utf-8') != job:
+        raise RuntimeError('fleet first job cancelled')
+
+
+def first_job(runtime, job, *, deadline=None):
     """One reconciled class change. Never resends an action: an uncertain result
     is recorded for reconciliation and the client is stopped."""
     from bridge.client import Bridge
@@ -656,6 +661,17 @@ def first_job(runtime, job):
     bind(runtime)
     if same_account(runtime) or (m1.RUN/'processes.json').exists():
         raise RuntimeError('A client for this account is registered; stop it first')
+    if deadline is not None:
+        from scripts.fleet_job import projected_profile
+        check_fleet_job(p['base'], job)
+        policy = effective_policy(runtime)
+        if policy['character']['job'] != 'Novice' or active_meet(runtime):
+            raise RuntimeError('expected a Novice profile outside a test meeting')
+        tables, danger = build_r1_profile.load_tables(), load(p['danger'], {})
+
+    def remaining(timeout):
+        return timeout if deadline is None else min(timeout, deadline - time.time())
+
     bridge_dir = p['base']/'bridge'
     bridge_dir.mkdir(parents=True, exist_ok=True)
     config = bridge_dir/'bridge.json'
@@ -676,25 +692,45 @@ def first_job(runtime, job):
         'exe': str((m1.PERL/'perl/bin/perl.exe').resolve()), 'started': time.time()}}, indent=2))
     log = {'job': job, 'started': time.time(), 'pid': process.pid, 'requests': []}
     try:
-        m1.wait_port(PORT, 60)
+        if deadline is not None:
+            check_fleet_job(p['base'], job)
+        m1.wait_port(PORT, remaining(60))
         b = Bridge(config)
 
-        def snapshot(timeout=900):
-            end = time.time() + timeout
+        def snapshot(timeout=900, changed=False):
+            end = time.time() + remaining(timeout)
             while time.time() < end:
                 b.poll(.5)
                 b.drain()  # only the latest snapshot matters here
                 s = b.latest and b.latest['data']
                 if s and s.get('connected') and s.get('inventory_ready') and time.time() * 1000 - b.latest['time_ms'] < 2000:
+                    if deadline is not None:
+                        if s.get('name') != NAME or s.get('dead') or s.get('map') != JOB_CHANGER[0]:
+                            raise RuntimeError('unexpected bridge character or location')
+                        actual = s['progress']['job_id']
+                        if changed and (actual == 0 or s['level']['job'] == 10):
+                            continue  # snapshot may predate the server's job packet
+                        if JOBS.get(actual) != (job if changed else 'Novice'):
+                            raise RuntimeError('unexpected bridge class')
                     return s
             raise TimeoutError('no fresh in-game snapshot')
 
         def act(action, timeout):
-            snapshot()
+            current = snapshot()
+            if deadline is not None and action['type'] == 'first_job':
+                projected_profile(current, NAME, job, policy, tables, danger)
+                check_fleet_job(p['base'], job)
+                if remaining(timeout + 30) < timeout + 30:
+                    raise TimeoutError('insufficient time for a confirmed first job')
+                # Exclusive and durable before the irreversible request, including a partial send.
+                with (p['base']/'first-job.pending').open('x', encoding='utf-8') as marker:
+                    marker.write(json.dumps({'name': NAME, 'job': job, 'started': log['started']}))
+                    marker.flush()
+                    os.fsync(marker.fileno())
             request = b.proposal(action, request_id=b.serial_id())
             entry = {'request': request['id'], 'action': action, 'results': []}
             log['requests'].append(entry)
-            end = time.time() + timeout + 30
+            end = time.time() + remaining(timeout + 30)
             while time.time() < end:
                 received = b.poll(.5)
                 b.drain()
@@ -715,12 +751,22 @@ def first_job(runtime, job):
         if moved['status'] != 'completed':
             log['outcome'] = 'navigate_' + moved['status']; return log
         log['outcome'] = act({'type': 'first_job', 'job': job, 'timeout_s': 30}, 30)
-        after = snapshot(30)
+        if deadline is not None:
+            outcome = log['outcome']
+            evidence = outcome.get('evidence') or {}
+            if (outcome.get('status') != 'completed' or outcome.get('reason') != 'job_changed'
+                    or JOBS.get(evidence.get('expected_job')) != job or JOBS.get(evidence.get('observed_job')) != job):
+                raise RuntimeError('no matching server job packet')
+        after = snapshot(30, changed=deadline is not None)
+        if deadline is not None:
+            log['confirmed'] = projected_profile(after, NAME, job, policy, tables, danger, changed=True)
         log['after'] = {k: after.get(k) for k in ('map', 'position', 'level', 'zeny', 'progress')}
         return log
     finally:
         log['ended'] = time.time()
-        m1.write(p['base']/'first-job.json', json.dumps(log, indent=1, default=str))
+        # Preflight or navigation can fail before an irreversible request was even proposed.
+        target = 'first-job.json' if deadline is None or (p['base']/'first-job.pending').exists() else 'fleet-approach.json'
+        m1.write(p['base']/target, json.dumps(log, indent=1, default=str))
         if alive(process.pid):
             stop(runtime)
         else:
@@ -1071,7 +1117,7 @@ def forget_exited(runtime):
             registry.unlink()
 
 
-def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, service=None):
+def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, service=None, *, deadline=None):
     """Supervise one bounded run: only guards, measurement and the single refit
     point (field decision, regenerated profile, r1_reload), never game input.
     Any failure still stops the client and writes the summary."""
@@ -1121,7 +1167,12 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     try:
         while time.time() - started < seconds:
             for _ in range(5 if social else 1):
-                time.sleep(2 if social else 10)
+                interval = 2 if social else 10
+                if deadline is not None:
+                    interval = min(interval, max(0, deadline - time.time()))
+                time.sleep(interval)
+                if deadline is not None and time.time() >= deadline:
+                    break
                 if social:
                     # R3: the social controller reacts within seconds (a peer may only pass by);
                     # it sees only new own events and may hand one say to r1_act.
@@ -1132,6 +1183,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                         write_request(p['observer'], request)
                         logged = {k: v for k, v in request.items() if k != 'text'} if request.get('channel') == 'whisper' else request
                         social_log.append({'t': time.time(), **logged})
+            if deadline is not None and time.time() >= deadline:
+                break
             if not alive(pid):
                 reason = 'client_exited'; break
             sample = resources(pid, gpu=time.time() - gpu_t >= GPU_EVERY_S)
@@ -1172,6 +1225,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
             why = 'death' if died_since_choice else 'party_left' if team_gone else None
             if samples:
                 s = samples[-1]
+                if deadline is not None and JOBS.get(s.get('job_id')) != policy['character']['job']:
+                    reason = 'unexpected:job_mismatch'; break
                 if approach and s['map'] == JOB_CHANGER[0] and \
                         max(abs(s['x'] - JOB_CHANGER[1]), abs(s['y'] - JOB_CHANGER[2])) <= APPROACH_NEAR:
                     reason = 'job10_ready'; break
@@ -1410,7 +1465,7 @@ def class_facts(log, events):
             'level': {'base': base, 'job': job_level}}
 
 
-def class_refit(runtime, service=None):
+def class_refit(runtime, service=None, *, confirmed=None):
     """After a completed first-job step: field decision and profile for the new class."""
     p = paths(runtime)
     log = load(p['base']/'first-job.json', {})
@@ -1418,11 +1473,72 @@ def class_refit(runtime, service=None):
     facts = class_facts(log, read_events(p['events'], log.get('started', 0) - 3600))
     if not facts:
         raise RuntimeError('no completed first_job with observed facts')
+    if confirmed is not None:
+        if (confirmed != log.get('confirmed') or confirmed['job'] != facts['job']
+                or confirmed['level'] != facts['level']):
+            raise RuntimeError('inconsistent class or level after first job')
+        facts = dict(confirmed, source=facts['source'])
     policy = effective_policy(runtime)
     policy['character'] = facts
     decided = FieldChoice(runtime, service).decide(policy, 'class_change')
     prepare(runtime, None, facts)
     return facts, decided
+
+
+def fleet_watch(runtime, seconds, job, summary, ram_min):
+    """One opt-in promotion per bot. Both watch legs and the bridge share one deadline."""
+    from scripts.fleet_job import combined
+    p = paths(runtime)
+    deadline = time.time() + seconds
+    first = watch(runtime, seconds, None, summary, ram_min, deadline=deadline)
+    if first['stop_reason'] != 'job10_ready':
+        return first
+    out = dict(first)
+    step = {'job': job, 'status': 'stopped', 'stage': 'precheck'}
+    try:
+        if deadline - time.time() < 60:
+            step['reason'] = 'insufficient time for a confirmed first job'
+            out['stop_reason'] = 'time_budget'
+            return out
+        if (p['base']/'first-job.json').exists() or (p['base']/'first-job.pending').exists():
+            raise RuntimeError('previous first job requires review')
+        if first['unexpected'] or any('stop_error' in e or 'social_close_error' in e for e in first['refit_requests']):
+            raise RuntimeError('unclean stop before first job')
+        if any((p['observer']/name).exists() for name in ('act.request', 'reload.request')):
+            raise RuntimeError('unconsumed action before first job')
+        step['stage'] = 'first_job'
+        log = first_job(runtime, job, deadline=deadline)
+        if not log.get('confirmed'):
+            raise RuntimeError('class change unconfirmed')
+        step.update(stage='class_refit', request_id=log['outcome']['request_id'])
+        facts, decision = class_refit(runtime, confirmed=log['confirmed'])
+        if facts['job'] != job or effective_policy(runtime)['character']['job'] != job:
+            raise RuntimeError('new profile does not match the confirmed class')
+        step.update(status='confirmed', field=decision['field_id'])
+        (p['base']/'first-job.pending').unlink()
+        out['stop_reason'] = 'time_budget'
+        if deadline - time.time() >= 10:
+            step['stage'] = 'resume'
+            check_fleet_job(p['base'], job)
+            start(runtime)
+            check_fleet_job(p['base'], job)
+            second = watch(runtime, max(0, deadline - time.time()), None,
+                           p['base']/'fleet-resumed.json', ram_min, deadline=deadline)
+            out = combined(first, second)
+            if out['stop_reason'] in ('job10_ready', 'unexpected:job_mismatch'):
+                raise RuntimeError('unexpected class observed after job change')
+    except Exception as error:  # A failed step ends only this bot. No second attempt.
+        step['reason'] = f'{type(error).__name__}: {error}'
+        out['stop_reason'] = 'first_job_stopped'
+        if (p['base']/'first-job.pending').exists():
+            step['status'] = 'review_required'
+        if (p['base']/'processes.json').exists():
+            stop(runtime)
+    finally:
+        out['first_job'] = step
+        out['ended'] = time.time()
+        m1.write(summary, json.dumps(out, indent=1))
+    return out
 
 
 def campaign(runtime, seconds, job, summary_dir, ram_min=RAM_MIN, service=None):
@@ -1462,6 +1578,8 @@ def main():
     # Only classes the profile generator knows (skill prefix, build): another class
     # would be changed irreversibly and then could not be refit.
     parser.add_argument('--job', default='Swordman', choices=sorted(set(JOBS.values()) - {'Novice'}))
+    parser.add_argument('--continue-job', choices=sorted(set(JOBS.values()) - {'Novice'}),
+                        help='fleet watch only: make one checked class change and resume')
     parser.add_argument('--runtime', required=True, type=Path)
     parser.add_argument('--seconds', type=int, default=3600)
     parser.add_argument('--since', type=float, default=0)
@@ -1476,6 +1594,8 @@ def main():
     parser.add_argument('--out', type=Path, help='campaign: summaries directory')
     parser.add_argument('--no-skills', action='store_true', help='R2 A/B control arm: profiles without combat skills')
     args = parser.parse_args()
+    if args.continue_job and (args.command != 'watch' or not args.summary or args.policy or args.field_llm or args.no_skills):
+        parser.error('--continue-job requires watch --summary and the standard local character policy')
     use(args.character)
     global SKILLS_OFF
     SKILLS_OFF = args.no_skills
@@ -1500,6 +1620,8 @@ def run(args, service):
         prepare(args.runtime, args.policy)
     elif args.command == 'start':
         start(args.runtime)
+    elif args.command == 'watch' and args.continue_job:
+        fleet_watch(args.runtime, args.seconds, args.continue_job, args.summary, int(args.ram_min_gib * 2**30))
     elif args.command == 'watch':
         watch(args.runtime, args.seconds, args.policy, args.summary, int(args.ram_min_gib * 2**30), service)
     elif args.command == 'class-refit':

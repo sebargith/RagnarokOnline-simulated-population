@@ -145,6 +145,12 @@ def stop_all(runtime, bots):
     """Stop every bot still registered, whatever happened to its supervisor; returns the errors."""
     errors = []
     for bot in bots:
+        # Cancel a transition even in the gap where neither client has a registry.
+        try:
+            (bot_dir(runtime, bot)/'fleet-first-job.active').unlink(missing_ok=True)
+        except OSError as error:
+            errors.append(f'{bot} cannot cancel first job: {type(error).__name__}')
+    for bot in bots:
         if (bot_dir(runtime, bot)/'processes.json').exists():
             try:
                 step(runtime, bot, 'stop')
@@ -172,7 +178,7 @@ def stop_model(process):
         subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)
 
 
-def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=False):
+def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=False, first_jobs=None):
     taken = [b for b in bots if (bot_dir(runtime, b)/'processes.json').exists()]
     if taken:
         raise SystemExit(f'already registered: {taken}; run "fleet.py stop" first')
@@ -183,6 +189,12 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=Fal
     try:
         for bot in bots:
             base = bot_dir(runtime, bot)
+            job = (first_jobs or {}).get(bot)
+            if (base/'first-job.pending').exists():
+                reason = f'{bot} interrupted class change requires review'
+                report.setdefault('first_job', {})[bot] = {'status': 'review_required', 'reason': reason}
+                report['errors'].append(reason)
+                continue
             if recover:
                 try:
                     report.setdefault('deal_recovery', {})[bot] = recover_deals(runtime, bot)
@@ -195,12 +207,15 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=Fal
             step(runtime, bot, 'prepare')
             tails[bot] = run_r1.EventTail(base/'observer/events.jsonl', time.time())
             step(runtime, bot, 'start')
+            if job:
+                (base/'fleet-first-job.active').write_text(job, encoding='utf-8')
             summaries[bot] = base/'fleet-summary.json'
             summaries[bot].unlink(missing_ok=True)
             with (base/'fleet-watch.log').open('w', encoding='utf-8') as log:
                 watchers[bot] = subprocess.Popen(
                     BASE + ['watch', '--runtime', str(runtime), '--character', bot, '--seconds',
-                            str(seconds), '--ram-min-gib', str(ram_min_gib), '--summary', str(summaries[bot])],
+                            str(seconds), '--ram-min-gib', str(ram_min_gib), '--summary', str(summaries[bot])]
+                    + (['--continue-job', job] if job else []),
                     cwd=ROOT, stdout=log, stderr=log)
             report['launch_s'][bot] = round(time.time() - began)
             print(json.dumps({'started': bot, 't': report['launch_s'][bot]}), flush=True)
@@ -233,6 +248,14 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None, *, recover=Fal
         stop_model(model)
     by_bot = {b: t.poll() for b, t in tails.items()}
     each = {b: run_r1.load(p, {}) for b, p in summaries.items()}
+    for bot, summary in each.items():
+        if 'first_job' in summary:
+            report.setdefault('first_job', {})[bot] = summary['first_job']
+            if summary['stop_reason'] == 'first_job_stopped':
+                report['errors'].append(f"{bot} first job stopped: {summary['first_job']['reason']}")
+        elif bot in (first_jobs or {}) and (bot_dir(runtime, bot)/'first-job.pending').exists():
+            report.setdefault('first_job', {})[bot] = {'status': 'review_required', 'reason': 'interrupted'}
+            report['errors'].append(f'{bot} interrupted first job')
     if watchers and len(watchers) == len(bots) and not report['errors']:
         # from the last launch settled in game to the first planned end
         first_end = began + min(report['launch_s'].values()) + seconds
@@ -272,9 +295,11 @@ def main():
     ap.add_argument('--ram-min-gib', type=float, default=0.5)
     ap.add_argument('--out', type=Path)
     ap.add_argument('--recover-deals', action='store_true', help='verify interrupted exchanges before login')
+    ap.add_argument('--first-job', action='append', default=[], metavar='BOT=CLASS',
+                    help='opt in one bot to a checked first class, e.g. sela=Swordman (repeatable)')
     args = ap.parse_args()
-    if args.recover_deals and args.command != 'run':
-        ap.error('--recover-deals is only used with run')
+    if (args.recover_deals or args.first_job) and args.command != 'run':
+        ap.error('--recover-deals and --first-job are only used with run')
     if args.command == 'review':
         if not args.report or args.out:
             ap.error('review requires --report and writes only to stdout')
@@ -290,13 +315,19 @@ def main():
     unknown = [b for b in bots if b not in run_r1.CHARACTERS]
     if unknown or len(set(bots)) < len(bots):
         ap.error(f'unknown or repeated bots: {unknown or bots}')
+    first_jobs = {}
+    for assignment in args.first_job:
+        bot, _, job = assignment.partition('=')
+        if bot not in bots or bot in first_jobs or job not in set(run_r1.JOBS.values()) - {'Novice'}:
+            ap.error(f'invalid or repeated --first-job assignment: {assignment}')
+        first_jobs[bot] = job
     runtime = args.runtime.resolve()
     if args.command == 'stop':
         errors = stop_all(runtime, bots)
         print(json.dumps({'errors': errors}))
         return 1 if errors else 0
     return 1 if fleet(runtime, bots, args.seconds, args.stagger, args.ram_min_gib, args.out,
-                      recover=args.recover_deals)['errors'] else 0
+                      recover=args.recover_deals, first_jobs=first_jobs)['errors'] else 0
 
 
 if __name__ == '__main__':
