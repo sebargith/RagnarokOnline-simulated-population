@@ -5,8 +5,8 @@ De la entrega anterior queda pendiente validar en vivo con un novato y un explor
 
 ## Objetivo actual
 Construir una comunidad persistente de jugadores en Ragnarok pre-Renewal.
-[Plan propuesto el 27 de diciembre de 2026 y cuatro decisiones pendientes](docs/ROADMAP.md).
-La primera entrega propuesta cubre seguimiento, apoyo cercano, privacidad del chat e informes de sesión. Aún sin iniciar.
+[Plan aprobado de cinco etapas y criterios de aceptación](docs/ROADMAP.md).
+Etapa 1 en curso. El usuario reservó el hardware. Aplazar todas las pruebas, incluidas las locales.
 
 ## Estado comprobado
 - Detalle en docs/CURRENT_STATE.md (solo hechos verificados); historia en docs/archive/.

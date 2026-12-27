@@ -4,10 +4,11 @@ El objetivo es entrar a un servidor local de Ragnarok pre-Renewal, reconocer a j
 poder participar en una comunidad que mantiene sus propios intereses, relaciones y rutinas.
 El [estado verificado](CURRENT_STATE.md) y el [plan anterior](archive/ROADMAP-2026-10.md) se conservan por separado.
 
-## Dirección propuesta el 27 de diciembre de 2026
+## Dirección aprobada · plan del 27 de diciembre de 2026
 
-Propuesta de la sala Ragnarok Agents, pendiente de aprobación del usuario. Cada etapa termina con una experiencia
-que se pueda jugar y evaluar. Revisar el alcance de la siguiente según lo observado.
+El usuario aprobó las cinco etapas con las recomendaciones de revisión. Cada etapa termina con una experiencia
+jugable. Revisar la evidencia antes de pasar a la siguiente. Cada actividad necesita un motivo, una señal de
+progreso, una condición de salida y una alternativa segura si falla.
 
 | Etapa | Experiencia que buscamos | Trabajo previsto |
 |---|---|---|
@@ -17,36 +18,38 @@ que se pueda jugar y evaluar. Revisar el alcance de la siguiente según lo obser
 | 4. Comunidad | Dos conocidos organizan una expedición, el jugador se une y al día siguiente la recuerdan. | Extender los compromisos entre bots. Permitir rechazar, separarse y volver antes de introducir grupos y líderes dinámicos. |
 | 5. Mundo vivo | Reconocer habituales, nuevos jugadores, comerciantes y especialidades a distintas horas. | Ampliar la población según mediciones de carga y calidad del juego. Evaluar gremios y ambientación adicional si hacen falta. |
 
-### Primera entrega y criterios de aceptación
+### Etapa 1 · entregas y criterios de aceptación
 
-1. **Diagnosticar una separación.** Reproducir el fallo en `moc_fild01` y contrastarlo con `prt_fild08`.
+1. **1A · Diagnosticar una separación.** Reproducir el fallo en `moc_fild01` y contrastarlo con `prt_fild08`.
    Registrar objetivo, distancia, origen y antigüedad de las coordenadas, estados de seguimiento y motivo de ruta
    o espera. La pérdida de posiciones al actualizar la lista de grupo es una hipótesis pendiente de prueba.
-2. **Recuperar movimiento.** Tras 30 s sin acercarse ni avanzar por una ruta válida, intentar recuperarse.
+2. **1B · Recuperar movimiento.** Tras 30 s sin acercarse ni avanzar por una ruta válida, intentar recuperarse.
    Recalcular sin moverse no cuenta como progreso. Exigir acercamiento efectivo o abandono del seguimiento con
    una actividad segura. Si el campo es demasiado peligroso en solitario, retirarse y evitar reintentos en bucle.
-   Ningún periodo de más de 90 s inmóvil sin motivo verificable. Distinguir descanso, conversación y espera.
-3. **Medir apoyo real.** Solo suma fuerza un compañero cercano con posición fiable. Priorizar la visión directa.
+   Que el guía vuelva por su cuenta no demuestra que el seguidor se recuperó. Ningún periodo de más de 90 s
+   inmóvil sin motivo verificable. Distinguir descanso, conversación y espera.
+3. **1B · Medir apoyo real.** Solo suma fuerza un compañero cercano con posición fiable. Priorizar la visión directa.
    Probar un compañero quieto mientras otro sube de nivel, una posición invalidada y un explorador que cambia
    de mapa. Una lista renovada no rejuvenece las coordenadas ni los datos de vida.
-4. **Aislar conversaciones.** Separar historial y respuestas por interlocutor y canal. Enviar un mensaje público
+   Verificar la retirada del apoyo en la selección de campo y en el perfil aplicado tras una separación o cambio de mapa.
+4. **1C · Aislar conversaciones.** Separar historial y respuestas por interlocutor y canal. Enviar un mensaje público
    mientras se prepara una respuesta a un susurro. Exigir que ni la respuesta ni el contenido privado pasen al
-   contexto público. Registrar también los saludos repetidos.
-5. **Verificar con evidencia.** El informe debe detectar los bloqueos de Bram y Nilo del 23 de diciembre sin
+   contexto público. Reducir y medir los saludos repetidos. Guardar silencio si dos personas se hablan entre sí.
+5. **1D · Revisar cada sesión.** El informe debe detectar los bloqueos de Bram y Nilo del 23 de diciembre sin
    marcar los descansos legítimos. Usar la sesión local `fleet-20261223-154429.json` y los eventos individuales.
-   Después realizar una prueba corta en vivo con separación provocada. Si el caso no ocurre, dejarlo inconcluso.
+   Después realizar una prueba integrada de 20 minutos con separación provocada. Si el caso no ocurre, dejarlo inconcluso.
 
-Los umbrales de 30 y 90 s son propuestas para fijar antes de la prueba. El reparto propuesto es que Claude
-implemente y Codex revise el cambio y valide los resultados por separado. La implementación se hará fuera de la sala.
+Umbrales fijados en 30 y 90 s. Mantener una revisión independiente de la implementación.
+Codex avanza fuera de la sala por indicación del usuario. Quedan pendientes la revisión cruzada y la validación.
 
 ### Segunda entrega y continuidad
 
 - Ante una petición de Traveler, comprobar destinatario, capacidad y situación antes de aceptar. Registrar qué
   se acordó, cuándo termina, qué avance se observó y cómo se cancela. Comprobar tanto aceptación como rechazo,
   una orden de parar y el recuerdo del resultado al reencontrarse.
-- Antes de dejar la población funcionando sola, resolver los tratos interrumpidos sin repetir operaciones ambiguas
-  y dar continuidad al novato de la flota tras Job 10 con clase, build y equipo compatibles. Son trabajos separados
-  de la primera entrega.
+- Antes de la etapa 3, resolver los tratos interrumpidos sin repetir operaciones ambiguas y dar continuidad al
+  novato de la flota tras Job 10 con clase, build y equipo compatibles. Tras reiniciar, exigir que se mantengan
+  metas y relaciones y que no se dupliquen compras ni entregas.
 - Conservar metas, recuerdos, relaciones, compromisos y horarios entre sesiones. Usar hora real sin inventar
   progreso durante una desconexión. Reprogramar citas perdidas por apagado o fallo técnico sin penalizar la
   confianza. Distinguir las citas con hora de los favores abiertos.
@@ -54,12 +57,14 @@ implemente y Codex revise el cambio y valide los resultados por separado. La imp
   empieza, qué cuenta como progreso y cuándo se abandona. El personaje aprende primero de su experiencia y
   después de testimonios atribuidos. Reservar SearXNG para dudas excepcionales.
 
-### Cuatro decisiones pendientes del usuario
+### Decisiones aprobadas
 
-- [ ] ¿Aplazar la prueba de Population Engine en una copia separada hasta medir la capacidad con personajes completos?
-- [ ] ¿Probar primero 6 y después 8 personajes en la etapa 3, sin exigir que todos estén conectados a la vez?
-- [ ] ¿Tratar a Traveler como a cualquier jugador en confianza y favores, dando prioridad de respuesta a las personas?
-- [ ] ¿Hay alguna experiencia imprescindible que falte en estas etapas?
+- Aplazar Population Engine hasta medir la capacidad con personajes completos. Evaluarlo solo en copia separada.
+- Pasar a 6 y después 8 personajes con horarios individuales. No se exige conexión simultánea.
+- Priorizar respuestas a personas. Traveler gana confianza y favores igual que los demás jugadores.
+- Los personajes deben iniciar actividades con el jugador por iniciativa propia y recordarlas al reencontrarse.
+  Ampliar las alternativas a la caza con visitas a tiendas y Kafra, búsqueda de objetos, exploración, encuentros
+  y ayuda a novatos, según las necesidades observadas.
 
 ## Glosario de pistas
 
