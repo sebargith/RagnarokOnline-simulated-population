@@ -191,6 +191,12 @@ def load(path, default):
     return json.loads(path.read_text(encoding='utf-8')) if path.exists() else default
 
 
+def community():
+    """Experimental behaviors are opt-in, even if a key is missing or has a non-boolean value."""
+    settings = load(ROOT/'config/community.json', {})
+    return {key for key in ('requests', 'initiative', 'activities', 'knowledge', 'web') if settings.get(key) is True}
+
+
 def effective_policy(runtime, policy_path=None):
     """The configured rules with the facts last applied (observed character and chosen
     field), so a rule added to the policy file reaches a running character at its next refit."""
@@ -319,6 +325,7 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
         c['wary'] = Lessons(p['lessons'], NAME).wary(c['level']['base'], c['hp_max'])
     result = build_r1_profile.translate(policy, build_r1_profile.load_tables(), load(p['danger'], {}), goto,
                                         active_meet(runtime))
+    result['config']['r1_favors'] = '1' if 'requests' in community() and not goto else '0'
     p['base'].mkdir(parents=True, exist_ok=True)
     writing = p['base']/'profile.incomplete'
     m1.write(writing, 'regenerate before starting')
@@ -836,7 +843,13 @@ def social_controller(runtime, chat=True, tables=None, policy_path=None):
     from agent.deals import DealLedger, server_count
     from agent.observed import Observed
     peers = [c['name'] for c in CHARACTERS.values() if c['name'] not in test.get('people', ())]  # people: taken for persons
+    options = community()
+    favors = None
+    if 'requests' in options:
+        from agent.favors import Favors
+        favors = Favors(base/'favors.json', NAME, time.time(), initiative='initiative' in options)
     return SocialController(NAME, peers, base/'social.json',
+                            favors=favors,
                             talker=talker,
                             observed=Observed(runtime, NAME),
                             relations=Relations(base/'social.sqlite', NAME),

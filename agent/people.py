@@ -128,6 +128,8 @@ class People:
         s._bump(who, 'messages_in')
         if s.memories:
             s.memories.meet(who, t)
+        if s.favors and s.favors.hear(s, who, text, channel, t):
+            return  # only the restricted controller answers requests for movement or healing
         bots = {s.me} if channel == 'whisper' else {s.me} | (
             s._battle_party() & s.peers if channel == 'party' else set(s.present) & s.peers)
         if asks and self._leads():
@@ -202,7 +204,7 @@ class People:
             return
         if not ok:
             latest = self.channels[f['channel']].get(who, {}).get('t', 0)
-            if 'rate limit: too soon' in error and latest <= f['sent']:
+            if 'rate limit: too soon' in error and latest <= f['sent'] and f['kind'] != 'person_favor':
                 self.retry = {'peer': who, 'text': f['text'], 'channel': f['channel'], 'kind': f['kind'], 'at': now + 2,
                               'until': now + 30}
             return

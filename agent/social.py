@@ -180,7 +180,7 @@ class SocialController:
 
     def __init__(self, me, peers, state_path, ignore=(), clock=time.time, talker=None, relations=None, observed=None,
                  ledger=None, server_count=None, fixture=None, field_ids=None,
-                 follows=None, own_field=None, life=None, memories=None):
+                 follows=None, own_field=None, life=None, memories=None, favors=None):
         self.me, self.clock, self.talker, self.relations = me, clock, talker, relations
         self.observed = observed  # () -> the user is watching this bot now (agent/observed.py)
         self.gpu_busy = False  # the GPU is over the shared limit: no model drafts meanwhile (supervisor sets it)
@@ -190,6 +190,7 @@ class SocialController:
         self.field_ids = field_ids  # sample -> own validated field options (ids), for shared plans
         self.follows, self.own_field = follows, own_field or (lambda: None)  # names; () -> current hunt field
         self.memories = memories  # moments and opinions (agent/memories.py)
+        self.favors = favors
         self.life = life  # needs, goals and pauses (agent/life.py)
         self.here = {}  # as guide: member -> on this field since
         self.company, self.told = {}, set()  # as guide: member -> online since; members told the current field
@@ -775,6 +776,8 @@ class SocialController:
                 self.inflight = None
                 continue
             self.callouts.note(e)
+            if self.favors:
+                self.favors.note(e, now)
             if self.life:
                 self.life.note(e)
             if self.memories:
@@ -839,7 +842,9 @@ class SocialController:
                         c['due'] = e['t']
             elif self.inflight and kind in ('act_done', 'act_failed') and e.get('id') == self.inflight['id']:
                 f, self.inflight = self.inflight, None
-                if f['kind'].startswith('person'):
+                if f['kind'] == 'favor_control':
+                    self.favors.result(f['about'], kind == 'act_done', now)
+                elif f['kind'].startswith('person'):
                     self.people.result(f, kind == 'act_done', str(e.get('error', '')), now)
                 elif f['kind'] == 'life':
                     self.life.result(f['about'], kind == 'act_done', str(e.get('error', '')), now)
@@ -931,11 +936,17 @@ class SocialController:
             self.inflight = None  # r1_act never answered (not in game): give up this attempt
         if self.inflight:
             return None
+        if self.favors:
+            request = self.favors.step(self, now)
+            if request:
+                return request
         if self.life and self.life.away():
             return self._life_step(now)
         person = self.people.step(now)
         if person:
             return person
+        if self.favors and self.favors.active:
+            return None  # do not start another outing, deal or social activity during a favor
         party = self._party_step(now) or self._trade_step(now)
         if party:
             return party
