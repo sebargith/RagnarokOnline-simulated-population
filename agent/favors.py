@@ -84,6 +84,7 @@ class Favors:
     def __init__(self, path, owner, now, initiative=False):
         self.path, self.owner, self.initiative = Path(path), owner, initiative
         self.pending = self.reply = self.replacing = None
+        self.check_after = 0
         self.last = {}
         self.data = {'owner': owner, 'history': [], 'active': None}
         if self.path.exists():
@@ -128,6 +129,8 @@ class Favors:
                     'cancelled': 'You asked me to stop, so I stopped.', 'stalled': 'I had trouble finding a way to you.',
                     'lost': 'I lost sight of you.', 'interrupted': 'We got interrupted.',
                     'met': 'We met up like we planned.', 'missed': 'We missed our meeting. Want to reschedule?',
+                    'waited': 'I waited for you for a while.', 'together': 'We were close while I followed you.',
+                    'cancelled_meeting': 'We called off our meeting.',
                     'invited': 'I offered to follow you.'}.get(row['outcome'])
         return None
 
@@ -143,7 +146,10 @@ class Favors:
         match = MEET.fullmatch(text)
         if not match:
             return False
-        if (meeting or self.active or refusal(social, peer, 'follow', now) or not social.memories
+        sending = (social.inflight or {}).get('commitment') or {}
+        if sending.get('kind') == 'meeting' or (self.reply and self.reply[0]['kind'] == 'meeting'):
+            return True  # preserve the original reply until it is acknowledged or expires
+        if (meeting or self.active or self.pending or refusal(social, peer, 'follow', now) or not social.memories
                 or social.memories.bond(peer) < .1 or social.in_party()):
             self.say(task, "I can't make plans right now.", now)
             return True
@@ -156,10 +162,15 @@ class Favors:
         self.say(task, f"I'll try to meet you in {task['map']} tomorrow at {when:%H:%M}.", now)
         return True
 
+    def reserved(self, now):
+        meeting = self.data.get('meeting')
+        return bool(meeting and meeting['due'] - 600 <= now <= meeting['due'] + 600)
+
     def route_due(self, social, now):
         """Offer one local field choice, only while solo and available. Expiry never costs trust."""
         meeting = self.data.get('meeting')
-        if not meeting or meeting.get('attempted') or not meeting['due'] - 300 <= now <= meeting['due'] + 600:
+        if (not meeting or meeting.get('attempted') or now < self.check_after
+                or not meeting['due'] - 300 <= now <= meeting['due'] + 600):
             return None
         s = social.sample or {}
         if (social.in_party() or self.active or self.pending or social.inflight or social.verify or social.give
@@ -167,14 +178,18 @@ class Favors:
                 or s.get('hp', 0) < .6 * (s.get('hp_max') or 1) or DANGER.intersection(s.get('ai') or ())
                 or (social.life and social.life.out) or s.get('map') == meeting['map']):
             return None
-        meeting['attempted'] = now
-        self.save()
+        self.check_after = now + 60  # limit revalidation of a temporarily unavailable field
         return meeting['map']
+
+    def route_loaded(self, meeting, field, now):
+        if meeting and meeting is self.data.get('meeting') and field == meeting['map']:
+            meeting['attempted'] = now
+            self.save()
 
     def message_result(self, task, ok, now):
         if not ok:
             return
-        if task['kind'] == 'meeting':
+        if task['kind'] == 'meeting' and not self.data.get('meeting'):
             self.data['meeting'] = task
             self.save()
         elif task['kind'] == 'invite':
@@ -212,18 +227,20 @@ class Favors:
                     party=(social.party or {}).get('party') if channel == 'party' else None)
         if channel == 'whisper':
             clean = normalize(text)
+            offer = self.data.get('offer')
+            if offer and offer['peer'] == who:
+                # Consent is a direct reply to the invitation, never a later unrelated "yes".
+                del self.data['offer']
+                self.save()
+                if now <= offer['until'] and clean in ('yes', 'sure', 'si', 'no'):
+                    if clean == 'no':
+                        return True
+                    task['kind'] = kind = 'follow'
             if self.appointment(social, task, clean, now):
                 return True
             if clean in ('remember me', 'te acuerdas de mi'):
                 self.say(task, self.recollection(who, channel, now) or "I don't recall a favor between us.", now)
                 return True
-            offer = self.data.get('offer')
-            if offer and offer['peer'] == who and now <= offer['until'] and clean in ('yes', 'sure', 'si', 'no'):
-                del self.data['offer']
-                self.save()
-                if clean == 'no':
-                    return True
-                task['kind'] = kind = 'follow'
         if not kind:
             return False
         if kind == 'stop':
@@ -255,6 +272,8 @@ class Favors:
                 del self.data['meeting']
                 self.record(meeting, 'met' if met else 'missed', now)
         if kind in ('map', 'disconnected', 'died', 'in_game'):
+            if self.data.pop('offer', None):
+                self.save()
             self.pending = self.reply = None
             if task:
                 self.finish('interrupted', now)
@@ -271,6 +290,10 @@ class Favors:
         elif task and kind == 'favor' and task['id'] == e.get('ticket') and task['peer'] == e.get('peer'):
             if e.get('phase') == 'ended':
                 why = e.get('reason', 'unknown')
+                if why == 'expired' and task['kind'] == 'follow' and task.get('arrived'):
+                    why = 'together'
+                elif why == 'expired' and task['kind'] == 'wait' and task.get('wait_started'):
+                    why = 'waited'
                 self.finish(why, now)
                 if why == 'in_range':
                     self.say(task, "We're close now.", now)
@@ -280,6 +303,10 @@ class Favors:
                     self.say(task, "I lost you. I'll go back to hunting.", now)
             elif e.get('phase') in ('started', 'paused', 'resumed', 'arrived'):
                 task.update(phase=e['phase'], changed=e['t'])
+                if e['phase'] == 'arrived':
+                    task['arrived'] = True
+                if task['kind'] == 'wait' and e['phase'] == 'started':
+                    task['wait_started'] = True
                 self.save()
                 if e['phase'] == 'started':
                     self.say(task, ACCEPT[task['kind']], now)

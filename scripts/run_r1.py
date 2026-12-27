@@ -1432,6 +1432,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                                        decision=decided['decision'], served_by=decided['served_by'],
                                        classes={k: sum(1 for v in result['kinds'].values() if v == k)
                                                 for k in ('viable', 'spare', 'aggressive', 'threat')})
+                        if decided['decision'] == 'appointment':
+                            pending['appointment'] = social.favors.data.get('meeting')
             if pending:
                 done = next((e for e in reversed(events) if e['type'] == 'reloaded' and e['id'] == pending['id']), None)
                 if done and not done['ok']:
@@ -1444,6 +1446,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                         reason = 'reload_not_applied'; break
                     team_loaded, wary_loaded, team_refit_t = done['team'], pending['wary'], time.time()
                     gear_loaded = pending['gear']
+                    if pending.get('appointment'):
+                        social.favors.route_loaded(pending['appointment'], done.get('lockMap'), time.time())
                     pending = None
                 elif samples and SUPPLY_AI & set(samples[-1].get('ai', [])):
                     # r1_reload waits for a buy/sell/storage sequence to end: the wait starts after it.

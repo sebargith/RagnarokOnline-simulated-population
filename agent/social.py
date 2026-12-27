@@ -732,7 +732,8 @@ class SocialController:
         if not life:
             return None
         people = set((self.party or {}).get('online') or ()) - self.peers - self.ignore - {self.me}
-        busy = bool(self.give or self.offer or self.request or self.verify or self.heard_plan or self.town or self.plan_apply)
+        busy = bool(self.give or self.offer or self.request or self.verify or self.heard_plan or self.town
+                    or self.plan_apply or (self.favors and self.favors.reserved(now)))
         r = life.next(now, self.own_field(), human=bool(people), busy=busy)
         if r and r['kind'] == 'shopping':
             if (not self.free_for_trip() or not self._fit() or r['item'] != (life.state.get('goal') or {}).get('id')
