@@ -24,7 +24,26 @@ diferencias de Git. Las cifras de pruebas de las secciones posteriores correspon
 `TEAM_HOLD_S`, `party_here` para el combate o confirmaciones de recarga sin reglas. Revisar las regresiones
 de seguimiento, apoyo, privacidad e informes. Contrastar `fleet-20261223-154429.json` con los eventos de Bram y Nilo. Después, si procede,
 observar 20 min con separación provocada y comparar `moc_fild01` y `prt_fild08`. Dejar inconcluso un caso ausente.
-No iniciar la etapa de peticiones a Traveler hasta revisar esos resultados.
+No activar las peticiones de Traveler hasta revisar esos resultados.
+
+### Ocho bloques adelantados · sin validación de ejecución
+
+En `codex/single-agent-plan`, desde `4cf194e` hasta `344a5dd`. Se revisaron fuentes y diferencias de Git,
+incluida la revisión cruzada de tres subagentes. Sin pruebas, repeticiones, consultas web ni cambios en el servidor.
+
+- Al próximo arranque, [memoria](../agent/memories.py) exige observaciones para contar experiencias y el
+  [panel](../scripts/r1_panel.py) filtra susurros y compara sesiones del mismo archivo. Los vínculos antiguos
+  se conservan. Verificar los eventos de muerte, proximidad y el aislamiento de mensajes demorados.
+- [Flota](../scripts/fleet.py) permite optar por conciliar tratos y continuar tras cambiar de clase. Un fallo
+  después del envío final bloquea el siguiente trato aunque los saldos parezcan intactos. Revisar los casos
+  de paquetes tardíos, recarga fallida, inventario incompleto y reinicio tras el diálogo. Sela tiene configurado
+  `novice-swordman`. Falta comprobar su estado real antes de autorizar una promoción.
+- [Configuración](../config/community.json) con todo apagado. [Favores](../agent/favors.py) incluye peticiones
+  locales, invitaciones y citas privadas. [Life](../agent/life.py) explica la actividad y propone exploración
+  o compras en solitario. [Conocimiento](../agent/knowledge.py) solo propone comprobaciones para el informe.
+- Los [horarios de ejemplo](../config/schedules.json) filtran cinco personajes al arrancar. Las clases
+  [Thief y Merchant](../agent/expansion.py) están fuera del catálogo activo. Falta integrar perfiles y
+  equipo, medir la carga y observar la progresión. Los límites de seis y ocho no son mediciones de capacidad.
 
 ## Metas personales y planificación local
 
