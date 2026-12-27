@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import run_r1  # noqa: E402
 from agent.deals import UNRESOLVED  # noqa: E402
+from agent.session_review import review_fleet  # noqa: E402
 
 BASE = [sys.executable, str(ROOT/'scripts/run_r1.py')]
 POLL_S, STATUS_S, STALE_S = 5, 60, 20  # a bot is in game while its newest sample is at most STALE_S old
@@ -31,7 +32,7 @@ def bot_dir(runtime, bot):
 
 
 def in_game(events, now):
-    s = next((e for e in reversed(events) if e['type'] == 'sample'), None)
+    s = next((e for e in reversed(events) if e['type'] in ('sample', 'disconnected', 'in_game') and e['t'] <= now), None)
     return bool(s and s.get('connected') and now - s['t'] <= STALE_S)
 
 
@@ -45,11 +46,18 @@ def health(by_bot, now):
 
 def together_share(by_bot, start, end, step=10):
     """Share of [start, end] with every bot in game at once, from their own samples."""
-    times = {b: [e['t'] for e in ev if e['type'] == 'sample' and e.get('connected')] for b, ev in by_bot.items()}
+    states = {b: iter(e for e in ev if e['type'] in ('sample', 'disconnected', 'in_game')) for b, ev in by_bot.items()}
+    upcoming = {b: next(rows, None) for b, rows in states.items()}
+    latest = {}
     points = [start + i * step for i in range(int((end - start) // step) + 1)] if end > start else []
-    if not points:
+    if not points or not states:
         return None
-    ok = sum(all(any(0 <= p - t <= STALE_S for t in ts) for ts in times.values()) for p in points)
+    ok = 0
+    for p in points:
+        for b, rows in states.items():
+            while upcoming[b] and upcoming[b]['t'] <= p:
+                latest[b], upcoming[b] = upcoming[b], next(rows, None)
+        ok += all(b in latest and latest[b].get('connected') and p - latest[b]['t'] <= STALE_S for b in states)
     return round(ok / len(points), 3)
 
 
@@ -166,10 +174,12 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
         stop_model(model)
     by_bot = {b: t.poll() for b, t in tails.items()}
     each = {b: run_r1.load(p, {}) for b, p in summaries.items()}
-    if len(watchers) == len(bots) and not report['errors']:
+    if watchers and len(watchers) == len(bots) and not report['errors']:
         # from the last launch settled in game to the first planned end
-        first_end = min((s['ended'] for s in each.values() if s.get('ended')), default=full)
+        first_end = began + min(report['launch_s'].values()) + seconds
         report['all_in_game_share'] = together_share(by_bot, full + 30, first_end - 15)
+    report['session_review'] = review_fleet(by_bot, {b: run_r1.CHARACTERS[b]['name'] for b in by_bot})
+    report['alerts'] = {b: row['alerts'] for b, row in report['session_review'].items() if row['alerts']}
     report['parties'] = parties(by_bot)
     report['open_deals'] = {b: open_deals(runtime, b) for b in bots}
     report['bots_report'] = {b: {**{k: s.get(k) for k in ('stop_reason', 'span_s', 'kills', 'kills_per_h', 'base_exp_per_h',
@@ -180,7 +190,7 @@ def fleet(runtime, bots, seconds, stagger, ram_min_gib, out=None):
     report['ended'] = time.time()
     out = out or runtime/'shared'/f"fleet-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
-    print(json.dumps({k: report.get(k) for k in ('all_in_game_share', 'parties', 'open_deals', 'errors')}
+    print(json.dumps({k: report.get(k) for k in ('all_in_game_share', 'parties', 'open_deals', 'alerts', 'errors')}
                      | {'stop_reasons': {b: s.get('stop_reason') for b, s in each.items()}, 'report': str(out)},
                      ensure_ascii=False), flush=True)
     return report

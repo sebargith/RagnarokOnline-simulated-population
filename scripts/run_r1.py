@@ -48,6 +48,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from agent.build_policy import hunt_rule
 from agent.lessons import Lessons
+from agent.session_review import review_session
 from scripts import m1, build_r1_profile
 from scripts.sysinfo import process_memory, ram_sample
 from agent.social import write_request
@@ -1351,6 +1352,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     tail.poll()
     events = read_events(p['events'], started) if tail.dropped else tail.events  # the whole session, once
     out = summarize(events, lock, started)
+    out['session_review'] = review_session(events, hunt_field=lock)
     out['field_decisions'] = [d for d in (json.loads(l) for l in p['decisions'].read_text(encoding='utf-8').splitlines())
                               if d['t'] >= started] if p['decisions'].exists() else []
     cpu = [r for r in res if r['cpu_s'] is not None]
