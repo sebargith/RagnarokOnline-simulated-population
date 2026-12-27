@@ -715,6 +715,15 @@ class SocialController:
                     return self._party_say('ask', peer, REQUEST.format(n=amount, name=name), now, self.ask)
         return None
 
+    def free_for_trip(self):
+        """Optional solo errands may not displace an interaction, emergency or commitment."""
+        return not (self.in_party() or self.inflight or self.plan or self.plan_apply or self.town
+                    or self.give or self.offer or self.verify or self.request or self.people.busy()
+                    or (self.favors and (self.favors.active or self.favors.pending
+                        or abs((self.favors.data.get('meeting') or {}).get('due', 0) - self.clock()) < 900))
+                    or set((self.sample or {}).get('ai') or ()) & {'attack', 'skill_use', 'NPC', 'buyAuto',
+                                                                   'sellAuto', 'storageAuto', 'deal'})
+
     def _life_step(self, now):
         """A pause, its announcement or an emote; while sitting together, something to talk about."""
         life = self.life
@@ -723,6 +732,11 @@ class SocialController:
         people = set((self.party or {}).get('online') or ()) - self.peers - self.ignore - {self.me}
         busy = bool(self.give or self.offer or self.request or self.verify or self.heard_plan or self.town or self.plan_apply)
         r = life.next(now, self.own_field(), human=bool(people), busy=busy)
+        if r and r['kind'] == 'shopping':
+            if (not self.free_for_trip() or not self._fit() or r['item'] != (life.state.get('goal') or {}).get('id')
+                    or life.progress() < 1 or not life.s or not 0 <= now - life.s['t'] <= 10):
+                life.todo.remove(r)
+                return None
         if not r:
             beside = self._beside()
             c = beside and self.conv.get(beside[0])
@@ -789,6 +803,8 @@ class SocialController:
             if kind == 'sample' and e.get('connected'):
                 self._facts_changed(e)
                 self.sample = e
+                if self.life and self.life.activities:
+                    self.life.activity(now, self.own_field(), accompanying='follow' in (e.get('ai') or ()))
             elif kind == 'kill' and e.get('name'):
                 self.kills[e['name']] = self.kills.get(e['name'], 0) + 1
             elif kind == 'seen':

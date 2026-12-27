@@ -414,7 +414,7 @@ class FieldChoice:
         self.pending = {'why': why, 'options': options, 'current': keep, 'previous': current, 'history': stored,
                         'history_until': history_until or time.time(), 'facts': facts, 't': time.time(),
                         'since': since, 'stay': stay, 'maps': maps, 'meeting': meeting}
-        if self.planner and not stay and why != 'party_left' and not meeting:
+        if self.planner and not stay and why not in ('party_left', 'explore') and not meeting:
             self.planner.request(facts, options, keep, temperament(NAME), why)
         return self.pending
 
@@ -425,6 +425,8 @@ class FieldChoice:
             return None
         if q.get('meeting'):
             result = {'status': 'local', 'reason': 'scheduled visit'}
+        elif q['why'] == 'explore':
+            result = {'status': 'local', 'reason': 'curiosity'}
         elif q['why'] == 'party_left':
             result = {'status': 'local', 'reason': 'support lost'}
         elif q.get('stay'):
@@ -449,7 +451,7 @@ class FieldChoice:
         elif result['status'] == 'local':
             intent = q['facts'].get('intent') or {}
             field, reason = local_field(q['options'], q['current'], NAME, (q['facts'].get('level') or {}).get('base'),
-                                        intent.get('step', 'level'), q.get('maps'), explore=q['why'] == 'level_up')
+                                        intent.get('step', 'level'), q.get('maps'), explore=q['why'] in ('level_up', 'explore'))
             decision = 'local'
         elif result['status'] == 'proposed' and result['proposal']['field_id'] in ids:
             field, decision, reason = result['proposal']['field_id'], 'planner', result['proposal']['reason']
@@ -848,6 +850,7 @@ def life_of(runtime, tables=None, policy_path=None):
     from agent.life import Life
     test = test_fixture(runtime, NAME) or {}
     return Life(NAME, paths(runtime)['life'], [c['name'] for c in CHARACTERS.values()],
+                activities='activities' in community(),
                 wish=lambda sample: gear_wish(runtime, sample, tables, policy_path),
                 speed=test.get('life_speed', 1), stay=test.get('life_stay'))
 
@@ -1168,7 +1171,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
         expected = {'lockMap': result['config'].get('lockMap'), 'team': int(result['config'].get('r1_team', 0)),
                     'combat_rules': rules}
         pending = {'id': f'{name}-{time.time_ns()}', 'sent': time.time(), 'expected': expected,
-                   'wary': result['me'].get('wary', [])}
+                   'wary': result['me'].get('wary', []),
+                   'gear': ((result.get('gear') or {}).get('buy') or {}).get('id')}
         m1.write(p['observer']/'reload.request', pending['id'])
         refit_log.append({'t': time.time(), 'id': pending['id'], 'trigger': trigger, 'expected': expected, **extra})
 
@@ -1289,6 +1293,21 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     meeting = social.favors.route_due(social, time.time())
                     if meeting:
                         why = 'appointment'
+                if (social and social.life and social.life.activities and facts and not why and not pending
+                        and not choice.pending and not approach and not active_meet(runtime)):
+                    life = social.life
+                    goal = life.state.get('goal') or {}
+                    life.shopping = None
+                    if goal.get('kind') == 'gear' and goal.get('id') == gear_loaded and life.progress() >= 1:
+                        shop_policy = applied_policy(runtime, policy_path)
+                        shop_policy['character'] = facts
+                        life.shopping = gear_buy(shop_policy, facts, gear_tables)
+                    action = life.solo_action(time.time(), current_field(runtime), social.free_for_trip())
+                    if action == 'explore':
+                        why = 'explore'
+                    elif action == 'supply':
+                        life.todo.append({'action': 'town', 'kind': 'shopping', 'at': time.time(),
+                                          'until': time.time() + 8, 'item': life.shopping})
                 if why and facts and not pending and not choice.pending and not approach:
                     refit_level = max(refit_level, base)
                     policy = effective_policy(runtime, policy_path)
@@ -1404,6 +1423,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                         refit_log.append({'t': time.time(), 'id': pending['id'], 'mismatch': mismatch})
                         reason = 'reload_not_applied'; break
                     team_loaded, wary_loaded, team_refit_t = done['team'], pending['wary'], time.time()
+                    gear_loaded = pending['gear']
                     pending = None
                 elif samples and SUPPLY_AI & set(samples[-1].get('ai', [])):
                     # r1_reload waits for a buy/sell/storage sequence to end: the wait starts after it.

@@ -94,10 +94,13 @@ def personal_plan(g, zeny):
 
 
 class Life:
-    def __init__(self, me, path, everyone=(), clock=time.time, wish=None, speed=1, stay=None):
+    def __init__(self, me, path, everyone=(), clock=time.time, wish=None, speed=1, stay=None, activities=False):
         self.me, self.path, self.clock = me, Path(path), clock
         self.wish = wish  # sample -> validated NPC upgrade or None
         self.mood = temperament(me)
+        self.activities = activities
+        self.on_field = self.field_since = None
+        self.shopping = None
         self.thrift = trait(me, 'thrift')
         self.ambition = trait(me, 'ambition')
         self.reviewed = None
@@ -121,6 +124,7 @@ class Life:
             pass
         self.state['personality'] = dict(temperament=self.mood, social=self.social,
                                          ambition=self.ambition, thrift=self.thrift)
+        self.state.pop('activity', None)  # an old intention is not a fresh observation
         self.saved = self.started = self.clock()
 
     def save(self):
@@ -147,6 +151,9 @@ class Life:
             self._emote(self._pick(['omg', 'sweat', 'sob']), t)
         elif kind == 'life':
             self._phase(e, t)
+        elif kind in ('map', 'disconnected', 'in_game', 'died'):
+            self.on_field = self.field_since = self.shopping = None
+            self.s = None
 
     def _sample(self, e, t):
         st, seen = self.state, self.state['seen']
@@ -167,13 +174,18 @@ class Life:
         elif not e.get('dead'):
             st['fatigue'] += self.speed * dt / self.stamina
             st['afk'] += self.speed * dt / self.afk_every
-            st['company'] += self.speed * dt / self.lonely
+            if self.activities and (e.get('nearby') or e.get('party_near')):
+                st['company'] = max(0, st['company'] - dt / 600)
+            else:
+                st['company'] += self.speed * dt / self.lonely
         base = (e.get('level') or {}).get('base')
         if base and st['base'] and base > st['base']:
             self._emote(self._pick(['gg', 'heh', 'no1']), t)
         st.update(seen=t, base=base or st['base'])
         self.s = e
         self._goal(e)
+        if self.on_field != e.get('map') or seen is None or not 0 <= t - seen <= 15:
+            self.on_field, self.field_since = e.get('map'), t
         if self.clock() - self.saved > 60:
             self.save()
 
@@ -257,6 +269,58 @@ class Life:
 
     def plan(self):
         return personal_plan(self.state['goal'], (self.s or {}).get('zeny'))
+
+    def activity(self, now, field, accompanying=False):
+        """Explain the current priority from direct observations. Keep people and private requests out."""
+        if not self.activities or not self.s or not 0 <= now - self.s['t'] <= 10:
+            return None
+        s, state = self.s, self.state
+        ai = set(s.get('ai') or ())
+        if s.get('dead') or s.get('hp', 0) < .6 * (s.get('hp_max') or 1):
+            kind, reason = 'recover', 'low_hp'
+        elif 'attack' in ai:
+            kind, reason = 'hunt', 'combat'
+        elif ai & {'sellAuto', 'buyAuto', 'storageAuto'}:
+            kind, reason = 'supply', 'supplies'
+        elif self.out or s.get('sitting'):
+            kind, reason = 'rest', 'social' if self.out and self.out.get('with') else 'tired'
+        elif accompanying:
+            kind, reason = 'accompany', 'companion'
+        elif not field or s.get('map') != field:
+            kind, reason = 'travel', 'route'
+        elif state['fatigue'] >= FULL + CLOSE_EXTRA or state['company'] >= FULL + CLOSE_EXTRA:
+            kind, reason = 'rest', 'tired' if state['fatigue'] >= FULL else 'social'
+        elif self.shopping and self.shopping == (state.get('goal') or {}).get('id') and self.progress() >= 1:
+            kind, reason = 'supply', 'goal'
+        elif (self.mood == 'explorer' and (self.plan() or {}).get('step') == 'level'
+              and self.field_since is not None and now - self.field_since >= 1200
+              and now - state.get('explored_at', 0) >= 1800 and self.progress() < CLOSE):
+            kind, reason = 'explore', 'curiosity'
+        else:
+            kind, reason = 'hunt', 'near_goal' if self.progress() >= CLOSE else 'goal'
+        old = state.get('activity') or {}
+        if (old.get('kind'), old.get('reason')) != (kind, reason):
+            state['activity'] = dict(kind=kind, reason=reason, since=now)
+            state['activities'] = (state.get('activities', []) + [state['activity']])[-8:]
+            self.save()
+        return kind
+
+    def solo_action(self, now, field, available):
+        """At most one bounded extra trip per opportunity. OpenKore owns all purchases and combat."""
+        if (not self.activities or not available or not self.s or self.out or self.todo or self.invited
+                or self.s.get('map') != field or not field or now - self.started < SETTLE_S
+                or self.s.get('job_id') == 0 and (self.s.get('level') or {}).get('job', 0) >= 10):
+            return None
+        kind = self.activity(now, field)
+        if kind == 'explore':
+            self.state['explored_at'] = now
+        elif (kind == 'supply' and self.state['activity']['reason'] == 'goal'
+              and now - self.state.get('shop_at', 0) >= 900):
+            self.state['shop_at'] = now
+        else:
+            return None
+        self.save()
+        return kind
 
     def progress(self):
         """0..1 of the current goal."""
