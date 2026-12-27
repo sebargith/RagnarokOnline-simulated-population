@@ -3,11 +3,13 @@ import json
 import re
 import secrets
 import unicodedata
+from datetime import datetime, timedelta
 from pathlib import Path
 
 # The bridge checks these constraints again with live actors. Only the requester can replace a task.
 DURATION = {'come': 45, 'follow': 180, 'wait': 60, 'heal': 12}
 DANGER = {'attack', 'buyAuto', 'sellAuto', 'storageAuto', 'NPC', 'skill_use', 'deal'}
+MEET = re.compile(r'(?:meet here tomorrow at|nos vemos aqui manana a las) ([01]?\d|2[0-3]):([0-5]\d)')
 INTENTS = {
     'stop': r'(?:stop(?: following(?: me)?)?|cancel|leave me alone|para|basta|deja de seguirme|no me sigas|cancela)',
     'wait': r'(?:wait(?: here| for me)?|stay here|espera(?: aqui)?|esperame|quedate aqui)',
@@ -90,6 +92,7 @@ class Favors:
                 raise ValueError('favor journal owner mismatch')
         if self.active:
             self.finish('interrupted', now)  # no inference about what happened while offline
+        self.started = now
 
     @property
     def active(self):
@@ -115,17 +118,114 @@ class Favors:
     def say(self, task, text, now):
         self.reply = (task, text, now + 15)
 
+    def recollection(self, peer, channel, now, party=None):
+        """Only the original addressee and channel can recall a favor."""
+        for row in reversed(self.data['history']):
+            if (row['peer'] != peer or row['channel'] != channel or now - row['t'] > 14 * 86400
+                    or (channel == 'party' and row['party'] != party)):
+                continue
+            return {'in_range': 'We met up on the field.', 'heal_observed': 'I cast Heal on you.',
+                    'cancelled': 'You asked me to stop, so I stopped.', 'stalled': 'I had trouble finding a way to you.',
+                    'lost': 'I lost sight of you.', 'interrupted': 'We got interrupted.',
+                    'met': 'We met up like we planned.', 'missed': 'We missed our meeting. Want to reschedule?',
+                    'invited': 'I offered to follow you.'}.get(row['outcome'])
+        return None
+
+    def appointment(self, social, task, text, now):
+        """Agree only in private about this known field. Never parse a user-supplied destination."""
+        meeting = self.data.get('meeting')
+        peer = task['peer']
+        if text in ('cancel meeting', 'cancelar cita') and meeting and meeting['peer'] == peer:
+            del self.data['meeting']
+            self.record(meeting, 'cancelled_meeting', now)
+            self.say(task, 'Okay, meeting cancelled.', now)
+            return True
+        match = MEET.fullmatch(text)
+        if not match:
+            return False
+        if (meeting or self.active or refusal(social, peer, 'follow', now) or not social.memories
+                or social.memories.bond(peer) < .1 or social.in_party()):
+            self.say(task, "I can't make plans right now.", now)
+            return True
+        day = datetime.fromtimestamp(now) + timedelta(days=1)
+        when = day.replace(hour=int(match[1]), minute=int(match[2]), second=0, microsecond=0)
+        if datetime.fromtimestamp(when.timestamp()) != when:
+            self.say(task, "That time doesn't work for me.", now)
+            return True
+        task.update(kind='meeting', due=when.timestamp())
+        self.say(task, f"I'll try to meet you in {task['map']} tomorrow at {when:%H:%M}.", now)
+        return True
+
+    def route_due(self, social, now):
+        """Offer one local field choice, only while solo and available. Expiry never costs trust."""
+        meeting = self.data.get('meeting')
+        if not meeting or meeting.get('attempted') or not meeting['due'] - 300 <= now <= meeting['due'] + 600:
+            return None
+        s = social.sample or {}
+        if (social.in_party() or self.active or self.pending or social.inflight or social.verify or social.give
+                or not s.get('connected') or not 0 <= now - s['t'] <= 10 or s.get('dead') or s.get('sitting')
+                or s.get('hp', 0) < .6 * (s.get('hp_max') or 1) or DANGER.intersection(s.get('ai') or ())
+                or (social.life and social.life.out) or s.get('map') == meeting['map']):
+            return None
+        meeting['attempted'] = now
+        self.save()
+        return meeting['map']
+
+    def message_result(self, task, ok, now):
+        if not ok:
+            return
+        if task['kind'] == 'meeting':
+            self.data['meeting'] = task
+            self.save()
+        elif task['kind'] == 'invite':
+            self.data['offer'] = dict(peer=task['peer'], until=now + 60)
+            self.record(task, 'invited', now)
+
+    def offer(self, social, now):
+        if (not self.initiative or self.active or self.pending or self.reply or not social.memories
+                or now - self.started < 60 or now - self.data.get('last_offer', -3600) < 1800
+                or social.people.busy() or social.people.talking('public', now) or self.data.get('meeting')):
+            return None
+        candidates = [p for p, t in social.present.items() if social.people.is_person(p) and 15 <= now - t <= 90
+                      and social.memories.bond(p) >= .2 and not refusal(social, p, 'follow', now)]
+        if not candidates:
+            return None
+        peer = max(candidates, key=social.memories.bond)
+        bots = {social.me} | (set(social.present) & social.peers)
+        if social.people._order('offer|' + peer, bots)[0] != social.me:
+            return None
+        self.data['last_offer'] = now
+        self.save()
+        request = social.people._say(peer, 'Want me to follow you for a bit?', 'whisper', now, 'person_favor')
+        social.inflight['commitment'] = dict(peer=peer, channel='whisper', kind='invite',
+                                            started=now, map=social.sample['map'])
+        return request
+
     def hear(self, social, who, text, channel, t):
         same = self.active and self.active['peer'] == who and self.active['channel'] == channel
         queued = self.pending and self.pending['peer'] == who and self.pending['channel'] == channel
         kind = intent(text, social.me, channel == 'whisper' or bool(same or queued))
-        if not kind:
-            return False
         now = social.clock()
         if not 0 <= now - t <= 12:
-            return True
+            return bool(kind)
         task = dict(peer=who, channel=channel, kind=kind, started=t, map=(social.sample or {}).get('map'),
                     party=(social.party or {}).get('party') if channel == 'party' else None)
+        if channel == 'whisper':
+            clean = normalize(text)
+            if self.appointment(social, task, clean, now):
+                return True
+            if clean in ('remember me', 'te acuerdas de mi'):
+                self.say(task, self.recollection(who, channel, now) or "I don't recall a favor between us.", now)
+                return True
+            offer = self.data.get('offer')
+            if offer and offer['peer'] == who and now <= offer['until'] and clean in ('yes', 'sure', 'si', 'no'):
+                del self.data['offer']
+                self.save()
+                if clean == 'no':
+                    return True
+                task['kind'] = kind = 'follow'
+        if not kind:
+            return False
         if kind == 'stop':
             if same or (channel == 'whisper' and self.active and self.active['peer'] == who):
                 self.pending, self.reply = task, None
@@ -147,6 +247,13 @@ class Favors:
 
     def note(self, e, now):
         kind, task = e.get('type'), self.active
+        meeting = self.data.get('meeting')
+        if meeting and kind == 'sample' and e.get('connected') and not e.get('dead') and 0 <= now - e['t'] <= 10:
+            met = (meeting['due'] - 300 <= e['t'] <= meeting['due'] + 600 and e.get('map') == meeting['map']
+                   and meeting['peer'] in (e.get('nearby') or {}))
+            if met or now > meeting['due'] + 600:
+                del self.data['meeting']
+                self.record(meeting, 'met' if met else 'missed', now)
         if kind in ('map', 'disconnected', 'died', 'in_game'):
             self.pending = self.reply = None
             if task:
@@ -223,5 +330,8 @@ class Favors:
                                                 or not social.in_party(task['peer'])):
                 return None
             if now <= expires and (task['channel'] != 'public' or task['peer'] in social.present):
-                return social.people._say(task['peer'], text, task['channel'], now, 'person_favor')
+                request = social.people._say(task['peer'], text, task['channel'], now, 'person_favor')
+                if task['kind'] == 'meeting':
+                    social.inflight['commitment'] = task
+                return request
         return None

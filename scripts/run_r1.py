@@ -374,7 +374,7 @@ class FieldChoice:
         self.prefer = None  # () -> field agreed with the party (R4), kept while it is a validated option
         self.life = self.memories = None
 
-    def start(self, policy, why, history=None, history_until=None):
+    def start(self, policy, why, history=None, history_until=None, *, meeting=None):
         """history: own kills and hunting time per map since the last decision, up to
         history_until (recorded, so the next watch leg counts from there)."""
         if self.pending:
@@ -387,10 +387,14 @@ class FieldChoice:
             row = stored.setdefault(name, {'kills': 0, 'hunt_s': 0})
             row['kills'] += h['kills']; row['hunt_s'] += h['hunt_s']
         prefer = self.prefer() if self.prefer and why != 'party_left' else None
+        if meeting:
+            prefer = meeting
         options = build_r1_profile.field_options(policy, build_r1_profile.load_tables(), load(p['danger'], {}),
                                                  current, stored, prefer=prefer)
         if not options:
             raise ValueError('no validated field option')
+        if meeting and not any(o['field_id'] == meeting for o in options):
+            raise ValueError('meeting field no longer safe')
         keep = current if any(o['current'] for o in options) else None
         c = policy['character']
         facts = {'level': c['level'], 'job': c['job'], 'stats': c['stats'], 'hp_max': c['hp_max']}
@@ -409,8 +413,8 @@ class FieldChoice:
         stay = bool(why == 'level_up' and keep and since and time.time() - since < MIN_STAY_S)
         self.pending = {'why': why, 'options': options, 'current': keep, 'previous': current, 'history': stored,
                         'history_until': history_until or time.time(), 'facts': facts, 't': time.time(),
-                        'since': since, 'stay': stay, 'maps': maps}
-        if self.planner and not stay and why != 'party_left':
+                        'since': since, 'stay': stay, 'maps': maps, 'meeting': meeting}
+        if self.planner and not stay and why != 'party_left' and not meeting:
             self.planner.request(facts, options, keep, temperament(NAME), why)
         return self.pending
 
@@ -419,7 +423,9 @@ class FieldChoice:
         q = self.pending
         if not q:
             return None
-        if q['why'] == 'party_left':
+        if q.get('meeting'):
+            result = {'status': 'local', 'reason': 'scheduled visit'}
+        elif q['why'] == 'party_left':
             result = {'status': 'local', 'reason': 'support lost'}
         elif q.get('stay'):
             result = {'status': 'kept', 'reason': 'min_stay'}
@@ -433,7 +439,9 @@ class FieldChoice:
         ids = [o['field_id'] for o in q['options']]
         # Left alone where it is too dangerous without the party: nothing to keep.
         prefer = self.prefer() if self.prefer and q['why'] != 'party_left' else None
-        if prefer in ids:
+        if q.get('meeting') in ids:
+            field, decision, reason = q['meeting'], 'appointment', 'time for a planned visit to a safe field'
+        elif prefer in ids:
             field, decision, reason = prefer, 'party_plan', 'kept the field agreed with the party'
         elif q.get('stay'):
             field, decision = q['current'], 'min_stay'
@@ -1275,6 +1283,12 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                         request_reload(f'retreat-{base}', 'party_left', result, field=destination)
                     else:
                         request_reload(f'support-{base}', 'support_lost', result, team=team)
+                meeting = None
+                if (not why and facts and not pending and not choice.pending and not approach and social
+                        and social.favors and not active_meet(runtime) and not social.plan_field()):
+                    meeting = social.favors.route_due(social, time.time())
+                    if meeting:
+                        why = 'appointment'
                 if why and facts and not pending and not choice.pending and not approach:
                     refit_level = max(refit_level, base)
                     policy = effective_policy(runtime, policy_path)
@@ -1284,7 +1298,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     try:
                         recent = ([e for e in events if e['t'] >= since_decision] if since_decision >= tail.start
                                   else read_events(p['events'], since_decision))
-                        choice.start(policy, why, field_history(recent), cut)
+                        choice.start(policy, why, field_history(recent), cut, meeting=meeting)
                         since_decision = cut
                     except ValueError as e:  # no validated option: keep the loaded profile
                         refit_log.append({'t': time.time(), 'facts': facts, 'error': str(e)})
@@ -1361,7 +1375,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     if result:
                         request_reload(f'meet-{base}', 'meet', result, meet=meet_now)
                 decided = choice.poll() if facts and not pending else None
-                if decided and social and decided['decision'] != 'party_plan' and decided['field_id'] != decided['previous']:
+                if (decided and social and decided['decision'] not in ('party_plan', 'appointment')
+                        and decided['field_id'] != decided['previous']):
                     social.propose(decided['field_id'])  # R4: an own move to another map is offered to the party
                 if decided:
                     # Single sync point: regenerate from observed facts and the chosen field, then ask r1_reload.

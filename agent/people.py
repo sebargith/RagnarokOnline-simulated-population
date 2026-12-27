@@ -197,6 +197,8 @@ class People:
 
     def result(self, f, ok, error, now):
         who = f['peer']
+        if f.get('commitment') and self.s.favors:
+            self.s.favors.message_result(f['commitment'], ok, now)
         if f['kind'] == 'person_invite':
             if not ok and who not in self.invite:  # too soon after a line: again shortly
                 self.invite[who], self.invite_at = f['asked'], now + 4
@@ -301,6 +303,10 @@ class People:
         s = self.s
         out = s.facts()
         life = s.life
+        if s.favors and channel == 'whisper':
+            memory = s.favors.recollection(who, channel, now)
+            if memory:
+                out['my_last_favor_with_them'] = memory
         if life:
             out['i_am_doing'] = ('sitting in Prontera, taking a break' if life.sitting() else 'walking to Prontera for a break'
                                  if life.out else 'hunting' if (s.sample or {}).get('map') == s.own_field() else 'on my way')

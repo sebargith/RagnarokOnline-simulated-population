@@ -947,6 +947,10 @@ class SocialController:
             return person
         if self.favors and self.favors.active:
             return None  # do not start another outing, deal or social activity during a favor
+        if self.favors:
+            invitation = self.favors.offer(self, now)
+            if invitation:
+                return invitation
         party = self._party_step(now) or self._trade_step(now)
         if party:
             return party
