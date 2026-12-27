@@ -71,8 +71,9 @@ def visible_event(event):
     """
     if not isinstance(event, dict):
         return False
-    if ('channel' in event or event.get('type') in ('chat', 'favor')
-            or event.get('action') in ('say', 'favor')):
+    if ('channel' in event or 'text' in event or event.get('type') in ('chat', 'favor')
+            or event.get('action') in ('say', 'favor')
+            or (event.get('type') in ('act_done', 'act_failed') and not event.get('action'))):
         return event.get('channel') in ('public', 'party')
     return True
 
@@ -268,7 +269,9 @@ def compute_stats(events, base):
                    'follow_signals': review['follow_signals'],
                    'speech': {k: review['speech'][k] for k in ('public_and_party', 'exact_repeats', 'repeated_greetings')},
                    'stops': len(stalls), 'longest': {k: longest.get(k) for k in ('map', 'start', 'seconds')},
-                   'support_sent': sum(sum(players.values()) for players in summary['skills']['party_uses'].values()),
+                   # Match the observer's "healed" event for incoming heals and buffs.
+                   'support_sent': sum(sum(players.values()) for skill, players in summary['skills']['party_uses'].items()
+                                       if skill in ('28', '29', '34')),
                    'support_received': sum(e['type'] == 'healed' for e in events)},
         'by_monster': [{k: r.get(k) for k in ('name', 'name_id', 'kills', 'ttk_s_median', 'hits_per_kill',
                                               'miss_rate', 'dmg_taken_per_kill')}

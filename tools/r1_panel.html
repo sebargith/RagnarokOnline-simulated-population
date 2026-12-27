@@ -30,7 +30,10 @@ select { font: inherit; background: var(--surface-1); color: var(--text-primary)
 .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 #trail { width: 100%; height: 150px; display: block; border-radius: 6px; background: var(--surface-0); }
 .sub { font-size: 14px; color: var(--text-secondary); }
-.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  min-width: 0; overflow-wrap: anywhere; }
+.note { margin: 6px 0 0; font-size: 13px; color: var(--text-secondary); }
+#alerts.active { border-left: 3px solid var(--warning); padding-left: 8px; }
 .card h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
   color: var(--text-secondary); margin: 0 0 10px; }
 .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
@@ -85,7 +88,7 @@ td { padding: 3px 4px 3px 0; border-top: 1px solid var(--border); }
 th:not(:first-child), td:not(:first-child) { text-align: right; }
 @media (max-width: 1000px) { .stats { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 640px) { .tiles, .grid { grid-template-columns: 1fr 1fr; } .grid { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .tiles { grid-template-columns: 1fr 1fr; } .grid, .stats { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -117,6 +120,38 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
   <div class="tile"><div class="v" id="deaths">–</div><div class="l">Muertes</div></div>
 </section>
 
+<section class="stats" aria-label="Decisiones y seguimiento">
+  <div class="card">
+    <h2>Objetivo y última decisión</h2>
+    <div class="row"><span>Meta</span><span id="goal">–</span></div>
+    <div class="row"><span>Actividad elegida</span><span id="activity">–</span></div>
+    <div class="row"><span>Campo elegido</span><span id="field">–</span></div>
+    <div class="row"><span>Decisión</span><span id="decision">–</span></div>
+    <p class="note" id="reason"></p>
+  </div>
+  <div class="card">
+    <h2>Seguimiento · último informe</h2>
+    <div class="row"><span>Guía</span><span id="guide">–</span></div>
+    <div class="row"><span>Origen · antigüedad</span><span id="source">–</span></div>
+    <div class="row"><span>Distancia</span><span id="distance">–</span></div>
+    <div class="row"><span>Sin avance</span><span id="stalled">–</span></div>
+    <div class="row"><span>Aliados visibles cerca</span><span id="support">–</span></div>
+    <p class="note" id="following"></p>
+  </div>
+  <div class="card">
+    <h2>Señales de la sesión</h2>
+    <div id="alerts">–</div>
+    <p class="note" id="longest"></p>
+    <div class="row" title="Muestras de seguimiento desde el punto de vista del personaje">
+      <span>Cerca · lejos · sin posición</span><span id="proximity">–</span></div>
+    <div class="row"><span>Reintentos · abandonos</span><span id="retries">–</span></div>
+    <div class="row" title="Curaciones y mejoras observadas entre jugadores">
+      <span>Apoyo dado · recibido</span><span id="skills">–</span></div>
+    <div class="row" title="Frases idénticas por canal en público y grupo">
+      <span>Repeticiones · de ellas, saludos</span><span id="repeats">–</span></div>
+  </div>
+</section>
+
 <section class="stats" aria-label="Estadísticas de la sesión">
   <div class="card">
     <h2 id="sesstitle">Sesión actual</h2>
@@ -140,6 +175,10 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
     <h2>Por monstruo</h2>
     <table><thead><tr><th>Monstruo</th><th>Kills</th><th title="Mediana de segundos por kill">s/kill</th>
       <th>Golpes</th><th title="Daño recibido por kill">Daño</th></tr></thead><tbody id="bymon"></tbody></table>
+    <h2 style="margin-top: 14px">Sesiones del personaje</h2>
+    <table><thead><tr><th>Inicio</th><th>Duración</th><th>Kills/h</th><th>EXP/h</th><th>Muertes</th></tr></thead>
+      <tbody id="sessions"></tbody></table>
+    <p class="note" id="baseline"></p>
   </div>
   <div class="card">
     <h2>Por campo (caza)</h2>
@@ -175,10 +214,6 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
  </div>
  <div class="col">
   <section class="card">
-    <h2>Campo y equipo</h2>
-    <div class="row"><span>Campo elegido</span><span id="field">–</span></div>
-    <div class="row"><span>Decisión</span><span id="decision" class="muted">–</span></div>
-    <p id="reason" class="muted" style="margin: 4px 0 12px; font-size: 13px"></p>
     <h2>Equipado</h2>
     <ul id="equipped"></ul>
     <h2 style="margin-top: 12px">Inventario</h2>
@@ -203,13 +238,33 @@ const MAX_KEEP_S = 4 * 3600 + 600;
 const CLASSES = {0: 'Novice', 1: 'Swordman', 2: 'Mage', 3: 'Archer', 4: 'Acolyte', 5: 'Merchant', 6: 'Thief'};
 const TRAIL_S = 15 * 60;
 const SHOWN = new Set(['kill', 'died', 'level', 'reloaded', 'flee', 'equip_requested', 'equip_gave_up', 'map',
-  'npc_talk', 'teleport', 'disconnected', 'in_game', 'zeny']);
+  'npc_talk', 'teleport', 'disconnected', 'in_game', 'zeny', 'follow', 'life']);
 // R3 perception (bridge/r1/r1_social.pl): shown in the Social card and in the main log.
-const SOCIAL = new Set(['chat', 'seen', 'party_invite', 'party_change', 'party_state', 'deal_offer', 'deal_result', 'act_done', 'act_failed']);
+const SOCIAL = new Set(['chat', 'seen', 'party_invite', 'party_change', 'party_state', 'deal_offer', 'deal_result', 'act_done', 'act_failed', 'favor']);
 for (const t of SOCIAL) SHOWN.add(t);
 const CHANNEL = {public: 'público', party: 'grupo'};
+const ACTIVITY = {hunt: 'Cazar', explore: 'Explorar', rest: 'Descansar', supply: 'Abastecerse',
+  accompany: 'Acompañar', wait: 'Esperar', recover: 'Recuperarse', travel: 'Viajar'};
+const MOTIVE = {goal: 'por su meta', curiosity: 'por curiosidad', tired: 'por cansancio', social: 'por compañía',
+  supplies: 'por suministros', companion: 'por un compañero', low_hp: 'por vida baja', combat: 'por combate',
+  route: 'por la ruta', near_goal: 'cerca de su meta', schedule: 'por horario'};
+const DECISION = {local: 'Criterio local', local_fallback: 'Alternativa local', party_plan: 'Acuerdo del grupo',
+  planner: 'Planificador', min_stay: 'Estancia mínima'};
+const TRIGGER = {start: 'inicio', death: 'muerte', party_left: 'pérdida de apoyo', level_up: 'subida de nivel',
+  party_plan: 'plan del grupo'};
+const SOURCE = {visible: 'a la vista', party: 'datos del grupo', expired: 'datos caducados', unknown: 'desconocida'};
+const FOLLOW = {near: 'Guía cerca', following_route: 'Ruta activa', advanced: 'Avance observado',
+  sitting: 'Descanso', combat: 'Combate', no_position: 'Sin posición del guía', no_native_position: 'Sin posición en OpenKore',
+  waiting_for_route: 'Espera una ruta', retry_deferred: 'Reintento aplazado', retry_native: 'Reintento de OpenKore',
+  retry_local: 'Reintento de ruta local', released: 'Abandonó el seguimiento'};
+const ALERT = {stationary_over_90s: 'Sin movimiento más de 90 s', separation_observed: 'Separación observada',
+  repeated_lines: 'Frases repetidas'};
+const FAVOR = {come: 'acercarse', follow: 'seguir', wait: 'esperar', stop: 'dejar de seguir', heal: 'curar'};
+const PHASE = {started: 'iniciado', arrived: 'llegó', paused: 'en pausa', resumed: 'reanudado', ended: 'terminado'};
+const label = (table, key) => Object.hasOwn(table, key) ? table[key] : key || '–';
 function visibleEvent(e) {
-  if ('channel' in e || ['chat', 'favor'].includes(e.type) || ['say', 'favor'].includes(e.action))
+  if ('channel' in e || 'text' in e || ['chat', 'favor'].includes(e.type) || ['say', 'favor'].includes(e.action)
+      || (['act_done', 'act_failed'].includes(e.type) && !e.action))
     return e.channel === 'public' || e.channel === 'party';
   return true;
 }
@@ -243,8 +298,14 @@ function describe(e) {
     case 'equip_requested': return 'Pidió equipar ' + Object.entries(e.items || {}).map(([s, i]) => `${item(i)} (${s})`).join(', ');
     case 'equip_gave_up': return `Dejó de intentar equipar ${item(e.item)} en ${e.slot}`;
     case 'map': return `Cambió de mapa: ${e.from || '?'} → ${e.to}`;
+    case 'follow': return e.target ? `Guía elegido: ${e.target}` : 'Dejó de seguir al guía';
+    case 'follow_status': return `${label(FOLLOW, e.reason)} · ${e.target} · ${fmt(e.stalled_s)} s sin avance`;
+    case 'life': return label({start: 'Inició una pausa', arrived: 'Llegó al descanso', end: 'Terminó la pausa'}, e.phase)
+      + (e.why ? ' · ' + e.why : '');
+    case 'favor': return `Favor para ${e.peer || '–'} · ${label(FAVOR, e.kind)} · ${label(PHASE, e.phase)}`
+      + (e.distance == null ? '' : ` · ${fmt(e.distance)} celdas`) + (e.reason ? ' · ' + e.reason : '');
     case 'npc_talk': return `Habló con ${e.name}`;
-    case 'chat': return `[${CHANNEL[e.channel] || e.channel}] ${e.speaker}: ${e.text}`;
+    case 'chat': return `[${label(CHANNEL, e.channel)}] ${e.speaker}: ${e.text}`;
     case 'seen': return e.event === 'appear' ? `Ve a ${e.name}` + (e.lv ? ` (nivel ${e.lv}${CLASSES[e.job_id] ? ', ' + CLASSES[e.job_id] : ''})` : '') +
       ` en ${e.map}` : `${e.name} se fue de la vista`;
     case 'party_invite': return `Invitación al grupo «${e.party}»`;
@@ -253,6 +314,7 @@ function describe(e) {
     case 'deal_result': return e.result === 'complete' ? 'Intercambio completado' : 'Intercambio cancelado';
     case 'party_state': return e.joined ? `Grupo «${e.party}»: ${(e.members || []).join(', ')}` + (e.leader ? ` (líder ${e.leader})` : '') : 'Sin grupo';
     case 'act_done':
+      if (e.action === 'favor') return 'Solicitud de favor enviada al cliente';
       if (e.action === 'party_create') return `Creó el grupo «${e.party}»`;
       if (e.action === 'party_invite') return `Invitó a ${e.to} al grupo`;
       if (e.action === 'party_reply') return `${e.accept ? 'Aceptó' : 'Rechazó'} la invitación de «${e.party}»`;
@@ -261,7 +323,8 @@ function describe(e) {
         (e.zeny ? ` por ${fmt(e.zeny)} z` : '') + ` (${e.before} → ${e.after})`;
       if (e.action === 'deal_receive') return `${e.zeny ? 'Compró' : 'Recibió'} ${e.amount} × ${item(e.item)} de ${e.peer}` +
         (e.zeny ? ` por ${fmt(e.zeny)} z` : '') + ` (${e.before} → ${e.after})`;
-      return `Dijo [${CHANNEL[e.channel] || e.channel}${e.to ? ' a ' + e.to : ''}]: ${e.text}`;
+      if (e.action === 'say') return `Dijo [${label(CHANNEL, e.channel)}]: ${e.text}`;
+      return `Acción enviada: ${e.action || '–'}`;
     case 'act_failed': return (e.action || '').startsWith('deal_') ? `Trato fallido con ${e.peer}: ${e.error}` : `No se envió (${e.id}): ${e.error}`;
     case 'teleport': return 'Usó Fly Wing';
     case 'disconnected': return 'Desconectado';
@@ -273,13 +336,54 @@ function describe(e) {
 
 function li(text) { const el = document.createElement('li'); el.textContent = text; return el; }
 
+function renderPlan(sample) {
+  const {goal: g = {}, activity: a = {}, field: f = {}} = state;
+  let goal = '–';
+  if (g.kind === 'gear') {
+    const budget = g.price + (g.reserve || 0);
+    goal = `${g.item} · ${fmt(sample?.zeny)} / ${fmt(budget)} z` + (g.reserve ? ' con reserva' : '');
+  } else if (g.kind === 'job' || g.kind === 'level') {
+    const job = g.kind === 'job';
+    goal = `${job ? 'Job' : 'Base'} · ${fmt(sample?.level?.[job ? 'job' : 'base'])} / ${fmt(g.n)}`;
+  }
+  $('goal').textContent = goal;
+  $('activity').textContent = a.kind ? label(ACTIVITY, a.kind) + (a.reason ? ' · ' + label(MOTIVE, a.reason) : '') : '–';
+  $('field').textContent = f.previous && f.previous !== f.field_id ? `${f.previous} → ${f.field_id}` : f.field_id || '–';
+  $('decision').textContent = [f.t && hhmm(f.t), f.decision && label(DECISION, f.decision),
+    f.trigger && label(TRIGGER, f.trigger), f.served_by].filter(Boolean).join(' · ') || '–';
+  $('reason').textContent = f.reason || '';
+}
+
+function renderFollow(sample, now) {
+  let guide = '', f;
+  // A guide change is logged just after its first status. Stop at connection or map boundaries.
+  for (let i = events.length - 1; sample && !sample.dead && i >= 0; i--) {
+    const e = events[i];
+    if (now - e.t >= 20 || ['map', 'disconnected', 'in_game', 'died'].includes(e.type)) break;
+    if (e.type !== 'follow_status' && e.type !== 'follow') continue;
+    if (!e.target || e.map !== sample.map || (guide && guide !== e.target)) break;
+    guide = e.target;
+    if (e.type === 'follow_status') { f = e; break; }
+  }
+  $('guide').textContent = guide || '–';
+  $('source').textContent = f ? label(SOURCE, f.source) + (f.age_s == null ? '' : ` · ${fmt(f.age_s)} s`) : '–';
+  $('distance').textContent = f && f.distance != null ? `${fmt(f.distance)} celdas` : '–';
+  $('stalled').textContent = f && f.stalled_s != null ? `${fmt(f.stalled_s)} s` : '–';
+  $('support').textContent = fmt(sample?.party_near);
+  $('following').textContent = f ? [hhmm(f.t), label(FOLLOW, f.reason), f.lost ? 'guía perdido' : '',
+    f.route && f.reason !== 'following_route' ? 'en ruta' : '', f.ai].filter(Boolean).join(' · ') : 'Sin informe reciente del guía';
+}
+
 function render() {
   const now = Date.now() / 1000;
   const minutes = +$('window').value;
   const since = now - minutes * 60;
   const samples = events.filter(e => e.type === 'sample' && e.connected);
   const s = samples[samples.length - 1];
-  const fresh = s && now - s.t < 20;
+  const latest = events.findLast(e => ['sample', 'disconnected', 'in_game'].includes(e.type));
+  const fresh = s && latest === s && now - s.t < 20;
+  renderPlan(s);
+  renderFollow(fresh ? s : null, now);
   const st = $('status');
   st.querySelector('.dot').style.background = fresh ? 'var(--good)' : state.client_registered ? 'var(--warning)' : 'var(--text-secondary)';
   st.lastElementChild.textContent = fresh ? 'en juego' : state.client_registered ? 'sin muestras recientes' : 'cliente detenido';
@@ -321,7 +425,8 @@ function render() {
   $('kph').textContent = span > 60 ? fmt(kills * 3600 / span) : '–';
   $('xph').textContent = span > 60 ? fmt(xp * 3600 / span) : '–';
   $('deaths').textContent = fmt(events.filter(e => e.type === 'died' && e.t >= since).length);
-  const shown = events.filter(e => SHOWN.has(e.type) && !(e.type === 'act_failed' && /^peer /.test(e.error || ''))).slice(-80).reverse();
+  const shown = events.filter(e => e.type === 'follow_status' ? ['released', 'retry_local', 'retry_native'].includes(e.reason)
+    : SHOWN.has(e.type) && !(e.type === 'act_failed' && /^peer /.test(e.error || ''))).slice(-80).reverse();
   $('log').replaceChildren(...shown.map(e => {
     const el = document.createElement('li');
     const t = document.createElement('time'); t.textContent = hhmm(e.t).slice(0, 5);
@@ -341,11 +446,7 @@ function render() {
     if (e.type === 'seen') e.event === 'appear' ? near.set(e.name, e) : near.delete(e.name);
     else if (e.type === 'map' || e.type === 'disconnected' || e.type === 'in_game') near.clear();
   }
-  $('nearby').textContent = near.size ? [...near.keys()].join(', ') : 'nadie';
-  const f = state.field || {};
-  $('field').textContent = f.field_id || '–';
-  $('decision').textContent = f.decision ? `${f.decision}${f.served_by ? ' · ' + f.served_by : ''}` : '–';
-  $('reason').textContent = f.reason || '';
+  $('nearby').textContent = !fresh ? '–' : near.size ? [...near.keys()].join(', ') : 'nadie';
 }
 
 function drawTrail(samples, s, now) {
@@ -383,8 +484,28 @@ const perh = (n, h) => `${fmt(n)}${h == null ? '' : ' · ' + fmt(h) + '/h'}`;
 function row(cells) { const tr = document.createElement('tr');
   for (const c of cells) { const td = document.createElement('td'); td.textContent = c ?? '–'; tr.append(td); } return tr; }
 
+function renderReview(r) {
+  const alerts = r?.alerts || [];
+  $('alerts').classList.toggle('active', alerts.length > 0);
+  $('alerts').textContent = alerts.length ? alerts.map(k => label(ALERT, k)).join(' · ') :
+    r ? 'Sin alertas en las muestras disponibles' : 'Sin datos de revisión';
+  const stop = r?.longest, samples = r?.follow_samples, actions = r?.follow_signals, speech = r?.speech;
+  $('longest').textContent = r?.stops ? `${fmt(r.stops)} paradas por revisar · mayor: ${fmt(stop.seconds)} s en ${stop.map} a las ${hhmm(stop.start)}` : '';
+  $('proximity').textContent = samples ? [samples.near, samples.far, samples.unknown].map(fmt).join(' · ') : '–';
+  $('retries').textContent = actions ? `${fmt((actions.retry_local || 0) + (actions.retry_native || 0))} · ${fmt(actions.released || 0)}` : '–';
+  $('skills').textContent = r ? `${fmt(r.support_sent)} · ${fmt(r.support_received)}` : '–';
+  $('repeats').textContent = speech ? `${fmt(speech.exact_repeats)} de ${fmt(speech.public_and_party)} · ${fmt(speech.repeated_greetings)}` : '–';
+}
+
 function renderStats() {
   const S = stats && stats.session;
+  renderReview(stats?.review);
+  const sessions = S ? [S, stats.previous].filter(Boolean) : [];
+  $('sessions').replaceChildren(...sessions.map(s => row([
+    new Date(s.start * 1000).toLocaleString('es', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}),
+    dur(s.span_s), fmt(s.kills_per_h), fmt(s.base_exp_per_h), fmt(s.deaths)])));
+  $('baseline').textContent = !S ? 'Sin muestras de la sesión actual' : stats.previous
+    ? 'Actual y anterior, en ese orden' : 'Sin sesión anterior en el registro activo';
   $('sesstitle').textContent = S ? `Sesión actual · desde ${hhmm(S.start).slice(0, 5)}` : 'Sesión actual';
   $('s_span').textContent = S ? dur(S.span_s) : 'sin datos';
   $('s_kills').textContent = S ? perh(S.kills, S.kills_per_h) : '–';
@@ -424,23 +545,31 @@ function renderStats() {
 
 function renderBots() {
   const now = Date.now() / 1000;
-  const on = botList.filter(b => b.registered && b.last_t && Date.now() / 1000 - b.last_t < 20);
+  const playing = b => b.sample_t && now - b.sample_t < 20;
+  const on = botList.filter(playing);
   const sum = key => on.reduce((n, b) => n + ((b.session || {})[key] || 0), 0);
   $('fleet').textContent = `Flota: ${on.length} de ${botList.length} en juego`
-    + (on.length ? ` · ${fmt(sum('kills'))} kills · ${fmt(sum('kills_per_h'))} kills/h · ${fmt(sum('deaths'))} muertes` : '');
+    + (on.length ? ` · ${fmt(sum('kills'))} kills · ${fmt(sum('kills_per_h'))} kills/h · ${fmt(sum('deaths'))} muertes`
+      + ` · ${on.filter(b => b.alerts?.length).length} con alertas de sesión` : '');
   $('bots').replaceChildren(...botList.map(b => {
     const el = document.createElement('button'); el.className = 'bot'; el.setAttribute('aria-pressed', String(b.bot === bot));
-    const live = b.last_t && now - b.last_t < 20;
+    const live = playing(b);
     const n = document.createElement('div'); n.className = 'n';
     const d = document.createElement('span'); d.className = 'dot';
     d.style.background = live ? 'var(--good)' : b.registered ? 'var(--warning)' : 'var(--text-secondary)';
     n.append(d, document.createTextNode(b.name));
     const m = document.createElement('div'); m.className = 'm';
     const lv = b.level ? `Nv ${b.level.base}/${b.level.job}` : 'sin datos';
-    m.textContent = `${live ? 'en juego' : b.registered ? 'sin muestras' : 'detenido'} · ${lv}${b.map ? ' · ' + b.map : ''}`;
+    m.textContent = `${live ? b.dead ? 'muerto' : 'en juego' : b.registered ? 'sin muestras' : 'detenido'} · ${lv}${b.map ? ' · ' + b.map : ''}`;
     const k = document.createElement('div'); k.className = 'm';
     k.textContent = b.session ? `${fmt(b.session.kills_per_h)} kills/h · ${fmt(b.session.base_exp_per_h)} EXP/h` : '–';
-    el.append(n, m, k); el.onclick = () => selectBot(b.bot, true); return el; }));
+    el.append(n, m, k);
+    if (live && b.party_near != null) k.textContent += ` · ${fmt(b.party_near)} cerca`;
+    if (b.alerts?.length) {
+      const a = document.createElement('div'); a.className = 'm';
+      a.textContent = '⚠ ' + b.alerts.map(key => label(ALERT, key)).join(' · '); el.append(a);
+    }
+    el.onclick = () => selectBot(b.bot, true); return el; }));
 }
 
 async function pollBots() {
