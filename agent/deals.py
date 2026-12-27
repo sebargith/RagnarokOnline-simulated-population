@@ -78,15 +78,18 @@ class DealLedger:
         row = self.db.execute(f"SELECT {', '.join(keys)} FROM deal WHERE id=?", (key,)).fetchone()
         return dict(zip(keys, row)) if row else None
 
-    def failed(self, key, before, after, error, started=True):
-        """r1_act gave up: nothing may have moved. A request r1_act refused before starting the exchange (its
-        failure carries no counts, e.g. 'peer too far') sent nothing to the server; a failed send may have."""
+    def failed(self, key, before, after, error, started=True, *, commit_attempted=None,
+               zeny_before=None, zeny_after=None):
+        """An unchanged balance after a final send can still be waiting for server packets."""
         d = self.get(key)
         if not d:
             return None
         refused = not started and not str(error).startswith('send')
-        status = 'not_applied' if refused or (before is not None and before == after) else 'ambiguous'
-        self._set(key, before=before, after=after, status=status, ended=self.clock(), note=str(error)[:200])
+        cancelled = (type(commit_attempted) is int and commit_attempted == 0
+                     and before is not None and before == after and zeny_before is not None and zeny_before == zeny_after)
+        status = 'not_applied' if refused or cancelled else 'ambiguous'
+        self._set(key, before=before, after=after, zeny_before=zeny_before, zeny_after=zeny_after,
+                  status=status, ended=self.clock(), note=str(error)[:200])
         return status
 
     def completed(self, key, before, after, zeny_before=None, zeny_after=None):

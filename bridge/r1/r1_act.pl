@@ -286,6 +286,7 @@ sub deal_end {
     AI::state(AI::AUTO);
     my %detail = (action => "deal_$d->{role}", peer => $d->{peer}, item => $d->{item}, amount => $d->{amount},
         zeny => $d->{zeny}, before => $d->{before}, after => count_of($d->{item}), zeny_before => $d->{zeny_before},
+        commit_attempted => $d->{commit_attempted} ? 1 : 0,
         zeny_after => 0 + ($char->{zeny} // 0), seconds => sprintf('%.1f', time - $d->{started}) + 0);
     return R1Log::event(act_done => {id => $d->{id}, result => 'complete', map => $field->baseName, %detail}) if $ok;
     R1Log::event(act_failed => {id => $d->{id}, error => $error, %detail});
@@ -333,6 +334,7 @@ sub deal_tick {
                 $messageSender->sendDealAddItem(pack('v', 0), 0);
                 $messageSender->sendDealFinalize();
             } elsif ($currentDeal{you_finalize} && $currentDeal{other_finalize} && !$currentDeal{final}) {
+                $d->{commit_attempted} = 1;
                 $messageSender->sendDealTrade();
                 $currentDeal{final} = 1;
             }
@@ -346,6 +348,7 @@ sub deal_tick {
                 $messageSender->sendDealAddItem(pack('v', 0), $d->{zeny});
                 $messageSender->sendDealFinalize();
             } elsif (!$currentDeal{final}) {
+                $d->{commit_attempted} = 1;
                 $messageSender->sendDealTrade();
                 $currentDeal{final} = 1;
             }

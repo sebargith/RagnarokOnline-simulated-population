@@ -585,7 +585,9 @@ class SocialController:
             status = (self.ledger.completed(f['id'], e.get('before'), e.get('after'), e.get('zeny_before'),
                                             e.get('zeny_after')) if ok
                       else self.ledger.failed(f['id'], e.get('before'), e.get('after'), e.get('error', ''),
-                                              started='before' in e))
+                                              started='before' in e or e['type'] != 'act_failed',
+                                              commit_attempted=e.get('commit_attempted'),
+                                              zeny_before=e.get('zeny_before'), zeny_after=e.get('zeny_after')))
         if ok and status == 'pending':
             self.verify = {'id': f['id'], 'item': f['item'], 'peer': f['peer'], 'role': role, 'amount': f.get('amount'),
                            'zeny': f.get('zeny', 0), 'until': now + VERIFY_S, 'next': now}
