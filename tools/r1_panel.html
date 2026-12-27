@@ -187,7 +187,7 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
  </div>
  <div class="col">
   <section class="card">
-    <h2>Social</h2>
+    <h2>Social · sin susurros</h2>
     <div class="row"><span>A la vista ahora</span><span id="nearby">–</span></div>
     <ul class="log" id="social" style="max-height: 220px"></ul>
   </section>
@@ -207,7 +207,12 @@ const SHOWN = new Set(['kill', 'died', 'level', 'reloaded', 'flee', 'equip_reque
 // R3 perception (bridge/r1/r1_social.pl): shown in the Social card and in the main log.
 const SOCIAL = new Set(['chat', 'seen', 'party_invite', 'party_change', 'party_state', 'deal_offer', 'deal_result', 'act_done', 'act_failed']);
 for (const t of SOCIAL) SHOWN.add(t);
-const CHANNEL = {public: 'público', party: 'grupo', whisper: 'susurro'};
+const CHANNEL = {public: 'público', party: 'grupo'};
+function visibleEvent(e) {
+  if ('channel' in e || ['chat', 'favor'].includes(e.type) || ['say', 'favor'].includes(e.action))
+    return e.channel === 'public' || e.channel === 'party';
+  return true;
+}
 let offset = -1, events = [], names = {items: {}, monsters: {}}, state = {}, bot = '', botList = [], stats = null, gen = 0;
 const SHARE = [['hunt', 'Cazando', '--c1'], ['rest', 'Descansando', '--c3'], ['travel', 'Viajando', '--c2'],
   ['supply', 'Abasteciendo', '--c4'], ['dead', 'Muerto', '--c5'], ['leisure', 'Ocio', '--c6']];
@@ -510,7 +515,7 @@ async function poll() {
     if (offset >= 0 && r.offset < offset) events = [];
     offset = r.offset;
     if (r.events.length) {
-      events.push(...r.events);
+      events.push(...r.events.filter(visibleEvent));
       const keep = Date.now() / 1000 - MAX_KEEP_S;
       if (events.length && events[0].t < keep) events = events.filter(e => e.t >= keep);
     }

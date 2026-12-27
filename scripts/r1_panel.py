@@ -64,6 +64,19 @@ def names():
     return out
 
 
+def visible_event(event):
+    """Private events never reach the browser, even in legacy logs with unredacted text.
+
+    Failed messages may omit their channel and still name the peer in the action ID.
+    """
+    if not isinstance(event, dict):
+        return False
+    if ('channel' in event or event.get('type') in ('chat', 'favor')
+            or event.get('action') in ('say', 'favor')):
+        return event.get('channel') in ('public', 'party')
+    return True
+
+
 def read_from(path, offset):
     """(next offset, events) after offset; only complete lines. offset < 0: start near the end."""
     if not path.exists():
@@ -86,7 +99,9 @@ def read_from(path, offset):
     events = []
     for line in lines:
         try:
-            events.append(json.loads(line.decode('utf-8', errors='replace')))
+            event = json.loads(line.decode('utf-8', errors='replace'))
+            if visible_event(event):
+                events.append(event)
         except ValueError:
             continue
     return offset + len(data), events
