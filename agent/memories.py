@@ -220,7 +220,10 @@ class Memories:
 
     def meet(self, name, t):
         """A person it has talked with: from now on remembered like anyone else."""
-        self._bond(self._peer(name), .01 * self.warm, t)
+        peer = self._peer(name)
+        if t - peer.get('last_chat', float('-inf')) >= 300:
+            self._bond(peer, .01 * self.warm, t)
+            peer['last_chat'] = t
 
     def experience(self):
         """For the chat model: what places and monsters did to this bot."""

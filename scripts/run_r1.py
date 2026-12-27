@@ -1181,8 +1181,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                     social_seen = tail.total
                     if request:
                         write_request(p['observer'], request)
-                        logged = {k: v for k, v in request.items() if k != 'text'} if request.get('channel') == 'whisper' else request
-                        social_log.append({'t': time.time(), **logged})
+                        if request.get('channel') != 'whisper':
+                            social_log.append({'t': time.time(), **request})
             if deadline is not None and time.time() >= deadline:
                 break
             if not alive(pid):

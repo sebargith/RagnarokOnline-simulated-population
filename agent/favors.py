@@ -129,7 +129,7 @@ class Favors:
         if kind == 'stop':
             if same or (channel == 'whisper' and self.active and self.active['peer'] == who):
                 self.pending, self.reply = task, None
-            elif queued:
+            elif queued or (channel == 'whisper' and self.pending and self.pending['peer'] == who):
                 self.pending = None
                 self.say(task, 'Okay, cancelled.', now)
             elif channel == 'whisper':
@@ -163,7 +163,14 @@ class Favors:
                         self.reply = None
         elif task and kind == 'favor' and task['id'] == e.get('ticket') and task['peer'] == e.get('peer'):
             if e.get('phase') == 'ended':
-                self.finish(e.get('reason', 'unknown'), now)
+                why = e.get('reason', 'unknown')
+                self.finish(why, now)
+                if why == 'in_range':
+                    self.say(task, "We're close now.", now)
+                elif why == 'heal_observed':
+                    self.say(task, 'I cast Heal on you.', now)
+                elif why in ('stalled', 'lost'):
+                    self.say(task, "I lost you. I'll go back to hunting.", now)
             elif e.get('phase') in ('started', 'paused', 'resumed', 'arrived'):
                 task.update(phase=e['phase'], changed=e['t'])
                 self.save()
@@ -204,13 +211,17 @@ class Favors:
                 self.replacing, self.reply = prior, None
                 self.data['active'] = task
                 self.save()
-            social.inflight = {'id': ticket, 'sent': now, 'peer': peer, 'kind': 'favor_control', 'about': task}
+            social.inflight = {'id': ticket, 'sent': now, 'peer': peer, 'kind': 'favor_control',
+                               'channel': task['channel'], 'about': task}
             return {'id': ticket, 'action': 'favor', 'kind': kind, 'peer': peer, 'channel': task['channel'],
                     'map': task['map'], 'expires': now + 5, 'party': task['party'],
                     'previous': prior['id'] if prior else ''}
         if self.reply:
             task, text, expires = self.reply
             self.reply = None
+            if task['channel'] == 'party' and (task['party'] != (social.party or {}).get('party')
+                                                or not social.in_party(task['peer'])):
+                return None
             if now <= expires and (task['channel'] != 'public' or task['peer'] in social.present):
                 return social.people._say(task['peer'], text, task['channel'], now, 'person_favor')
         return None

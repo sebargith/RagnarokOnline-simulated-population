@@ -3,7 +3,7 @@ package R1Favor;
 use strict;
 use warnings;
 use Time::HiRes qw(time);
-use Globals qw($char $field $accountID $playersList %config);
+use Globals qw($char $field $accountID $playersList %config @ai_seq @ai_seq_args);
 use AI ();
 use Skill ();
 use R1Log;
@@ -19,7 +19,13 @@ sub report {
 }
 
 sub stop_walk {
-    AI::dequeue() while AI::is(qw(move route)) && AI::args()->{isFollow};
+    # A fight can suspend this task behind an attack. Remove just our route in either position.
+    for (my $i = $#ai_seq; $i >= 0; --$i) {
+        next unless ($ai_seq[$i] eq 'route' || $ai_seq[$i] eq 'move')
+            && ($ai_seq_args[$i]{r1_ticket} // '') eq $task->{ticket};
+        splice @ai_seq, $i, 1;
+        splice @ai_seq_args, $i, 1;
+    }
 }
 
 sub finish {
@@ -145,6 +151,7 @@ sub tick {
     $task->{goal} = {%$p};
     $char->route($field->baseName, int($p->{x}), int($p->{y}), noMapRoute => 1,
         isFollow => 1, maxRouteTime => 6, distFromGoal => 3);
+    AI::args()->{r1_ticket} = $task->{ticket} if AI::is('route') && AI::args()->{isFollow};
 }
 
 1;
