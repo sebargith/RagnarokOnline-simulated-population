@@ -1259,7 +1259,7 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 s = samples[-1]
                 if deadline is not None and JOBS.get(s.get('job_id')) != policy['character']['job']:
                     reason = 'unexpected:job_mismatch'; break
-                if approach and s['map'] == JOB_CHANGER[0] and \
+                if approach and not pending and s['map'] == JOB_CHANGER[0] and \
                         max(abs(s['x'] - JOB_CHANGER[1]), abs(s['y'] - JOB_CHANGER[2])) <= APPROACH_NEAR:
                     reason = 'job10_ready'; break
                 if approach and time.time() - approach > APPROACH_S:
@@ -1531,15 +1531,22 @@ def class_refit(runtime, service=None, *, confirmed=None):
     """After a completed first-job step: field decision and profile for the new class."""
     p = paths(runtime)
     log = load(p['base']/'first-job.json', {})
-    # The step itself may be too short for a connected sample: the last one before it counts.
-    facts = class_facts(log, read_events(p['events'], log.get('started', 0) - 3600))
-    if not facts:
-        raise RuntimeError('no completed first_job with observed facts')
     if confirmed is not None:
-        if (confirmed != log.get('confirmed') or confirmed['job'] != facts['job']
-                or confirmed['level'] != facts['level']):
+        # The class packet can arrive before the level reset. Use the later validated snapshot.
+        outcome = log.get('outcome')
+        if not isinstance(outcome, dict) or (outcome.get('status'), outcome.get('reason')) != ('completed', 'job_changed'):
+            raise RuntimeError('no confirmed first job')
+        evidence = outcome.get('evidence') or {}
+        if (confirmed != log.get('confirmed') or confirmed['job'] != log.get('job')
+                or confirmed['level']['job'] != 1
+                or any(JOBS.get(evidence.get(k)) != confirmed['job'] for k in ('expected_job', 'observed_job'))):
             raise RuntimeError('inconsistent class or level after first job')
-        facts = dict(confirmed, source=facts['source'])
+        facts = dict(confirmed, source=f'first_job {outcome["request_id"]} completed/job_changed')
+    else:
+        # Standalone mode may have only a connected sample from before the bridge started.
+        facts = class_facts(log, read_events(p['events'], log.get('started', 0) - 3600))
+        if not facts:
+            raise RuntimeError('no completed first_job with observed facts')
     policy = effective_policy(runtime)
     policy['character'] = facts
     decided = FieldChoice(runtime, service).decide(policy, 'class_change')
