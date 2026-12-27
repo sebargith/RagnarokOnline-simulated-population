@@ -1153,6 +1153,15 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     skills_loaded = build_r1_profile.skill_handles(effective_policy(runtime, policy_path))
     team_loaded, team_refit_t, team_gone = 0, 0, False  # R5: party members the loaded profile counts on
     lessons, lessons_seen = Lessons(p['lessons'], NAME), 0
+    notebook, reviews, knowledge_error = None, [], None
+    options = community()
+    if 'knowledge' in options:
+        try:
+            from agent.knowledge import Knowledge
+            notebook = Knowledge(p['base']/'knowledge.json', NAME, policy=policy,
+                                 endpoint='http://127.0.0.1:8080' if 'web' in options else None)
+        except (ImportError, OSError, ValueError, KeyError, TypeError) as error:
+            knowledge_error = type(error).__name__
     wary_loaded = (load(p['effective'], None) or policy)['character'].get('wary', [])
     tail, gpu_last, gpu_t = EventTail(p['events'], started, EVENTS_WINDOW_S), None, -GPU_EVERY_S
     gpu_busy_s, gpu_busy_since = 0.0, None  # time over GPU_MAX: the chat model is off meanwhile
@@ -1233,6 +1242,17 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
             deaths_seen = tail.total
             for e in tail.after(lessons_seen):
                 lessons.note(e)
+            if notebook:
+                try:
+                    for e in tail.after(lessons_seen):
+                        notebook.note(e)
+                    notebook.consider(social.life.state.get('goal') if social and social.life else None)
+                    review = notebook.poll()
+                    if review and notebook.valid(review):
+                        # Keep advisory checks out of gameplay, inter-player chat and bridge requests.
+                        reviews = (reviews + [dict(review, t=time.time())])[-32:]
+                except Exception as error:  # optional research must not stop movement or combat
+                    knowledge_error, notebook = type(error).__name__, None
             lessons_seen = tail.total
             why = 'death' if died_since_choice else 'party_left' if team_gone else None
             if samples:
@@ -1448,6 +1468,11 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
                 forget_exited(runtime)
         except Exception as e:  # noqa: BLE001 - the summary must still be written
             refit_log.append({'t': time.time(), 'stop_error': f'{type(e).__name__}: {e}'})
+        if notebook:
+            try:
+                notebook.close()
+            except (OSError, ValueError, TypeError) as error:
+                knowledge_error = type(error).__name__
         if social:
             try:
                 if social.talker:
@@ -1459,6 +1484,8 @@ def watch(runtime, seconds, policy_path=None, summary=None, ram_min=RAM_MIN, ser
     events = read_events(p['events'], started) if tail.dropped else tail.events  # the whole session, once
     out = summarize(events, lock, started)
     out['session_review'] = review_session(events, hunt_field=lock)
+    if 'knowledge' in options:
+        out['knowledge'] = {'reviews': reviews, 'error': knowledge_error}
     out['field_decisions'] = [d for d in (json.loads(l) for l in p['decisions'].read_text(encoding='utf-8').splitlines())
                               if d['t'] >= started] if p['decisions'].exists() else []
     cpu = [r for r in res if r['cpu_s'] is not None]
