@@ -41,6 +41,7 @@ use Misc ();
 use AI ();
 use Utils ();
 use R1Log;
+use R1Favor ();
 
 use constant {POLL_S => 1, TEXT_MAX => 120, MIN_GAP_S => 3, MAX_PER_HOUR => 240, PARTY_PER_HOUR => 12, TOWN_PER_HOUR => 12, EMOTE_PER_HOUR => 40, EMOTE_MAX => 40,
     NEAR_MAX => 9, INVITE_TTL_S => 60, DEAL_PER_HOUR => 6, DEAL_TTL_S => 75, TRADE_RANGE => 2, AMOUNT_MAX => 3,
@@ -50,11 +51,13 @@ my %GIFT = map { $_ => 1 } (501 .. 507, 510 .. 516, 601, 602);
 my %CHANNEL = (public => 'c', party => 'p', whisper => 'pm');
 my %ACTION = (say => \&say, party_create => \&party_create, party_invite => \&party_invite,
     party_reply => \&party_reply, party_leave => \&party_leave, deal_give => \&deal_give,
-    deal_expect => \&deal_expect, town => \&town, outing => \&outing, resume => \&resume, emote => \&emote);
+    deal_expect => \&deal_expect, town => \&town, outing => \&outing, resume => \&resume, emote => \&emote,
+    favor => \&favor);
 my $NAME = qr/^[^\x00-\x1f\x7f]{1,23}$/;
 
 my $dir = R1Log::dir();
-my ($last, $hooks, %sent, $invite) = (0, undef, (say => [], party => [], deal => [], town => [], emote => []), undef);
+my ($last, $hooks, $invite) = (0, undef, undef);
+my %sent = (say => [], party => [], deal => [], town => [], emote => [], favor => []);
 my ($deal, $incoming_at);  # the one deal in progress; when an unexpected request arrived
 
 Plugins::register('r1_act', 'R3 whitelisted social actions on supervisor request', \&unload);
@@ -80,13 +83,14 @@ sub tick {
     return fail($id || 'unknown', 'malformed request') unless $id;
     my $run = $ACTION{$req->{action} // ''} or return fail($id, 'action not allowed', $req);
     my $kind = $req->{action} eq 'say' ? 'say' : $req->{action} =~ /^deal_/ ? 'deal' : $req->{action} =~ /^(?:town|outing|resume)$/ ? 'town' : $req->{action} eq 'emote' ? 'emote'
-        : 'party';
+        : $req->{action} eq 'favor' ? 'favor' : 'party';
+    my $cancel = $kind eq 'favor' && ($req->{kind} // '') eq 'stop';
     my ($error, $send, %detail) = $run->($req);
-    $error ||= limit($kind);
+    $error ||= limit($kind) unless $cancel;
     return fail($id, $error, $req) if $error;
     my $ok = eval { $send->(); 1 };
     return fail($id, "send: $@", $req) unless $ok;
-    push @{$sent{$kind}}, time;
+    push @{$sent{$kind}}, time unless $cancel;
     return if $kind eq 'deal';  # reported when the exchange ends (deal_end)
     R1Log::event(act_done => {id => $id, action => $req->{action}, map => $field->baseName, %detail});
 }
@@ -96,7 +100,7 @@ sub limit {
     my $list = $sent{$kind};
     @$list = grep { time - $_ < 3600 } @$list;
     return 'rate limit: too soon' if @$list && time - $list->[-1] < MIN_GAP_S;
-    return 'rate limit: hourly cap' if @$list >= ($kind eq 'say' ? MAX_PER_HOUR : $kind eq 'deal' ? DEAL_PER_HOUR
+    return 'rate limit: hourly cap' if @$list >= ($kind eq 'say' ? MAX_PER_HOUR : $kind eq 'favor' ? 30 : $kind eq 'deal' ? DEAL_PER_HOUR
         : $kind eq 'town' ? TOWN_PER_HOUR : $kind eq 'emote' ? EMOTE_PER_HOUR : PARTY_PER_HOUR);
     return '';
 }
@@ -174,10 +178,19 @@ sub cannot_leave {
     return 'not on the hunt field' unless $field->baseName eq ($config{lockMap} // '');
     return 'dead' if $char->{dead};
     return 'deal in progress' if $deal;
+    return 'helping a player' if R1Favor::active();
     return 'already on a trip' if (R1Life->can('active') && R1Life::active())
         || grep { AI::inQueue($_) } qw(buyAuto sellAuto storageAuto);
     return 'busy fighting' if AI::inQueue('attack');
     return '';
+}
+
+sub favor {
+    my ($r) = @_;
+    return 'follow unavailable' unless R1Follow->can('stop_follow') && R1Observer->can('current_pos');
+    return 'busy' if ($r->{kind} // '') ne 'stop' && ($deal || %currentDeal || %outgoingDeal
+        || (R1Life->can('active') && R1Life::active()));
+    return R1Favor::prepare($r);
 }
 
 sub outing {
@@ -227,6 +240,7 @@ sub player_named {
 
 sub deal_check {
     my ($req, $peer_key) = @_;
+    return 'helping a player' if R1Favor::active();
     my $peer = $req->{$peer_key} // '';
     return 'deal needs a name' unless $peer =~ $NAME && $peer !~ /^\s|\s$/;
     my ($item, $amount) = ($req->{item} // 0, $req->{amount} // 0);

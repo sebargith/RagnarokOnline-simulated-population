@@ -326,6 +326,8 @@ def prepare(runtime, policy_path=None, character=None, goto=None):
     result = build_r1_profile.translate(policy, build_r1_profile.load_tables(), load(p['danger'], {}), goto,
                                         active_meet(runtime))
     result['config']['r1_favors'] = '1' if 'requests' in community() and not goto else '0'
+    result['config']['r1_favor_heal'] = '1' if any(
+        kind == 'partySkill' and handle == 'AL_HEAL' for kind, handle, _ in result['blocks']) else '0'
     p['base'].mkdir(parents=True, exist_ok=True)
     writing = p['base']/'profile.incomplete'
     m1.write(writing, 'regenerate before starting')

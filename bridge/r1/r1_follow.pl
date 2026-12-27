@@ -13,6 +13,7 @@ use Plugins;
 use Network;
 use AI ();
 use R1Log;
+use R1Favor ();
 
 use constant POLL_S => 2;
 
@@ -24,6 +25,9 @@ my (%watch, %released);
 
 Plugins::register('r1_follow', 'R1 follow a party member on the same field', \&unload);
 $hooks = Plugins::addHooks(['AI_pre', \&tick],
+    ['AI/lockMap', sub { $_[1]{return} = 1 if R1Favor::active() }],
+    ['ai_processRandomWalk', sub { $_[1]{return} = 1 if R1Favor::active() }],
+    ['packet_skilluse', \&R1Favor::skill],
     ['disconnected', \&reset_follow], ['Network::Receive::map_changed', \&reset_follow],
     # Condition r1_on_member of a monsterSkill block (tank's Provoke): the monster is fighting a party member,
     # not this character. OpenKore's own is_aggressive_party also counts every monster the party only attacks.
@@ -60,6 +64,7 @@ sub stop_follow {
 }
 
 sub reset_follow {
+    R1Favor::finish('interrupted');
     stop_follow();
     $target = $config{followTarget} = '';
     $config{follow} = 0;
@@ -135,7 +140,9 @@ sub tick {
     $last = time;
     return unless $net && $net->getState == Network::IN_GAME && $char && $field;
     my $map = $field->baseName;
-    my $away = $char->{dead} || (R1Life->can('active') && R1Life::active()) || $map ne ($config{lockMap} // '')
+    R1Favor::tick();
+    my $helping = R1Favor::active();
+    my $away = $helping || $char->{dead} || (R1Life->can('active') && R1Life::active()) || $map ne ($config{lockMap} // '')
         || grep { AI::inQueue($_) } qw(buyAuto sellAuto storageAuto);
     my (%available, %views);
     if (!$away && $char->{party} && $char->{party}{joined}) {
@@ -153,7 +160,7 @@ sub tick {
         }
     }
     my $next = choose($config{r1_follow}, \%available, $field->name, $target);
-    stop_follow() if $next ne $target;
+    stop_follow() if !$helping && $next ne $target;
     if ($next ne '' && watch_target($next, $views{$next})) {
         stop_follow();
         $next = '';
@@ -164,7 +171,7 @@ sub tick {
     # OpenKore follows only while idle, so a follower with monsters around it drifts away fight by fight.
     my $lost_support = ($config{r1_team} // 0) > 0 &&
         ($map ne ($config{lockMap} // '') || R1Observer::party_near() < $config{r1_team});
-    if ($lost_support || ($next ne '' && !$views{$next}{near})) {
+    if ($helping || $lost_support || ($next ne '' && !$views{$next}{near})) {
         $free_attack = $config{attackAuto} if ($config{attackAuto} // 0) > 1;
         $config{attackAuto} = 1 if defined $free_attack;
     } elsif (defined $free_attack) {
@@ -177,6 +184,7 @@ sub tick {
 }
 
 sub unload {
+    R1Favor::finish('interrupted');
     Plugins::delHooks($hooks) if $hooks;
 }
 
